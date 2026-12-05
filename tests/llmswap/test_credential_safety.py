@@ -201,6 +201,7 @@ def test_running_sessions_counts_processes_and_survives_a_missing_tool(codex, mo
     class R:
         stdout = "123\n456\n"
 
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setattr(subprocess, "run", lambda *a, **k: R())
     assert codex.running_sessions() == 2
 

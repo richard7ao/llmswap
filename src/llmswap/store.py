@@ -72,7 +72,9 @@ class SlotStore:
         touch the slot's login takes it too, and gives up (``LockError``) when
         it is held instead of racing.
         """
-        return FileLock(self.slot_dir(number) / ".lease", timeout=timeout)
+        # Outside the slot's folder: a removal moves that folder, and Windows
+        # will not move a folder that holds a locked file.
+        return FileLock(self.base / "leases" / f"{number}.lease", timeout=timeout)
 
     # -- roster ---------------------------------------------------------
     def load(self) -> dict:
