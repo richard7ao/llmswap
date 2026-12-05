@@ -119,6 +119,13 @@ What each project's own README says it does (checked 5 Dec 2026). Where another 
 
 llmswap's differences: one provider interface (a new CLI is one module), warm-up that follows each account's own reset time and runs from the platform scheduler, and a single command over Claude Code, Codex and Gemini CLI. Research notes and what was borrowed from each: [docs/feature-map.md](docs/feature-map.md).
 
+## Status and known limits
+
+- Claude Code support is the inherited claude-swap engine, unchanged.
+- Codex and the warm-up pings were built from Codex CLI 0.174.0's source and checked with fixtures and a fake `codex` binary in a temporary home. They have **not yet been run against a live Codex or Claude account**. In particular, the rule "0% used with a full window away means the window is cold" is documented by other tools but not yet confirmed here on a real account. Report what you see.
+- Gemini CLI: private homes and `llmswap run gemini:<n>` only. Usage is not read and there is no default-login switch, because Gemini keeps its login in the OS keychain or an encrypted file.
+- Copilot CLI, opencode, Cursor CLI and Grok CLI are left out for now; [docs/providers.md](docs/providers.md) says why for each.
+
 ## Safety
 
 - Tests and development never touch real logins: they run against temporary homes and fake keychains.
