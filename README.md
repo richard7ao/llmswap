@@ -14,8 +14,7 @@ llmswap is a fork of [claude-swap](https://github.com/realiti4/claude-swap) by O
 ## Install
 
 ```bash
-uv tool install git+https://github.com/richard7ao/llmswap     # works today
-uv tool install llmswap-cli                                   # or: pipx install llmswap-cli (once on PyPI)
+uv tool install llmswap-cli          # or: pipx install llmswap-cli
 ```
 
 The command is `llmswap`. (The name `llmswap` on PyPI belongs to an unrelated project, so the package is `llmswap-cli`.) Python 3.12+.
