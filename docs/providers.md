@@ -42,8 +42,9 @@ Everything claude-swap does; see [claude-code.md](claude-code.md). Usage is Clau
 
 | CLI | Why not yet |
 |---|---|
-| GitHub Copilot CLI | The login is kept by a native module (keychain); the CLI documents `COPILOT_HOME` and `COPILOT_GITHUB_TOKEN`, but a per-account identity on disk was not found. |
-| opencode | `XDG_DATA_HOME` gives a private `opencode/auth.json`, but that file holds provider credentials with no account identity to tell two logins of one provider apart. |
-| Cursor CLI, Grok CLI | No documented local way to hold separate logins was found. |
+| GitHub Copilot CLI 1.0.121 | It documents `COPILOT_HOME` and token variables (`COPILOT_GITHUB_TOKEN`, `GH_TOKEN`), but the login itself is kept by a native module (not readable from its JavaScript), so no per-account identity or login file was found to swap. |
+| opencode 1.19.6 | `XDG_DATA_HOME` gives a private `opencode/auth.json` (measured: `opencode auth list` reads `$XDG_DATA_HOME/opencode/auth.json`), but that file holds provider credentials with no account identity to tell two logins of one provider apart. |
+| Cursor CLI | Its docs name `CURSOR_CONFIG_DIR` for the config directory, so private homes should work, but the login file's format could not be checked without a Cursor login. |
+| Grok CLI | Its docs name `grok login`, and third-party tools report the login in `~/.grok/auth.json`, but neither the file's format nor a home override could be checked without a Grok login. |
 
-Each returns when it has a login llmswap can name and swap safely.
+Each returns when its login can be named and swapped safely, which needs a real login to read. A provider is one module (see above); contributions with that evidence are welcome.

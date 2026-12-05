@@ -30,10 +30,10 @@ Research behind llmswap's design, read on 5 Dec 2026. Each row names the project
 
 - One tool and one dashboard over every provider, behind a provider interface where adding one is one module (`src/llmswap/providers/`).
 - A warm-up scheduler that computes each account's next ping from that window's own reset time instead of a fixed clock list, with quiet hours and per-account opt-in.
-- Gemini CLI, GitHub Copilot CLI and opencode support next to Claude Code and Codex, each verified against the real CLI version (see the evidence notes in each provider module).
+- Gemini CLI support next to Claude Code and Codex, verified against the real CLI version (see the evidence notes in each provider module).
 
 ## Evidence for provider behaviour
 
 Claims in the provider modules cite what was read or measured. Versions studied: Claude Code 2.1.337, Codex CLI 0.174.0 (`openai/codex` source at commit of 5 Dec 2026), Gemini CLI 0.72.0, GitHub Copilot CLI 1.0.121, opencode 1.19.6.
 
-Not supported in v1, because no documented local way to hold separate logins was found: Cursor CLI and Grok CLI. They return when one exists.
+Considered and left out of v1 (GitHub Copilot CLI, opencode, Cursor CLI, Grok CLI), with the reason for each, in [providers.md](providers.md#considered-not-in-v1).
