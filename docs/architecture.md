@@ -4,9 +4,15 @@ For contributors and their coding agents. This page is a map: which module owns 
 
 Each topic has one home. What users see is in the [README](../README.md) and the other pages in this folder. How a mechanism works, with its numbers and edge cases, is in the docstring of the module that owns it. This page only connects them, so it should change rarely.
 
+## llmswap on top of claude-swap
+
+The `llmswap` package adds Codex and Gemini CLI, a cross-provider list, dashboard, menu bar, rotation and warm-up, without restructuring `claude_swap`. `llmswap/providers/base.py` defines the provider interface; `providers/claude.py` adapts `ClaudeAccountSwitcher` to it, and `ProfileProvider` implements it for CLIs whose login is files under a home chosen by an environment variable. Surfaces (`cli.py`, `tui.py`, `menubar.py`, `render.py`) read `AccountView`s from providers and hold no account logic. Warm-up is `warm/plan.py` (pure decisions), `warm/runner.py` (one pass) and `warm/schedule.py` (the platform scheduler). Details: [providers.md](providers.md), [warm-up.md](warm-up.md).
+
+The rest of this page describes the Claude Code engine.
+
 ## What the tool does
 
-claude-swap keeps a backup of each Claude Code login in a numbered slot: the credential, and the `oauthAccount` section of `.claude.json`. Switching makes one slot the live login by writing it where Claude Code reads it. Usage display, auto-switch, session mode and the menu bar are all built on that.
+The Claude engine keeps a backup of each Claude Code login in a numbered slot: the credential, and the `oauthAccount` section of `.claude.json`. Switching makes one slot the live login by writing it where Claude Code reads it. Usage display, auto-switch, session mode and the menu bar are all built on that.
 
 It works on the same files and Keychain items Claude Code uses, and takes Claude Code's own locks while it does.
 

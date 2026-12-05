@@ -1,8 +1,8 @@
-# Working on claude-swap
+# Working on llmswap
 
 For coding agents and the people driving them.
 
-claude-swap switches Claude Code between several accounts. It reads and writes people's login credentials, so a careless change can cost someone their stored logins.
+llmswap switches Claude Code, Codex and Gemini CLI between several accounts. It reads and writes people's login credentials, so a careless change can cost someone their stored logins. The `claude_swap` package is the Claude Code engine inherited from [claude-swap](https://github.com/realiti4/claude-swap); the `llmswap` package is the provider layer, dashboard and warm-up on top of it ([src/llmswap/AGENTS.md](src/llmswap/AGENTS.md)).
 
 Read [docs/architecture.md](docs/architecture.md) first. It says which module owns what, how a switch, a usage fetch and a token refresh run, and the rules that hold across the codebase: lock order, no network under a lock, what may be written into a slot.
 
@@ -10,7 +10,8 @@ Read [docs/architecture.md](docs/architecture.md) first. It says which module ow
 
 - `uv sync` installs the locked dependencies.
 - `uv run pytest` runs the whole suite, in parallel by default.
-- `uv run pytest tests/test_usage_store.py` runs one file. Prefer this while you work.
+- `uv run pytest tests/test_usage_store.py` runs one file. Prefer this while you work. llmswap's own tests are in `tests/llmswap/`.
+- Never run the CLI by hand against your real home while developing. Point `HOME`, `LLMSWAP_HOME`, `CODEX_HOME` and `GEMINI_CLI_HOME` at a temporary directory first: the account store and the logins in it are real people's.
 
 No linter or formatter is configured. Match the style of the file you are in.
 
