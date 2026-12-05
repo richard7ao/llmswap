@@ -79,11 +79,15 @@ def decide(
     window = view.usage.window("5h")
     weekly = view.usage.window("7d")
     if window is None:
-        # An idle account's response may omit the 5-hour window entirely. With a
-        # weekly window present the reading itself is sound, so a missing 5-hour
-        # window means none is running; with nothing at all there is no reading.
         if weekly is None:
             return Decision(False, "no usage windows reported for this account")
+        if view.provider != "claude":
+            # Codex reports a window it has not started as 0% used, so an absent
+            # 5-hour window is a plan without one (measured 5 Dec 2026: a Codex
+            # business plan returned a single 604800 s window and no other).
+            return Decision(False, "this plan has no 5-hour window to warm")
+        # Claude omits the 5-hour window while none is running. With a weekly
+        # window present the reading itself is sound, so none is running.
         window = Window("5h", 0.0, None, FIVE_HOUR_S)
     if weekly is not None and weekly.running(t) and (weekly.used_pct or 0) >= WEEKLY_FULL_PCT:
         return Decision(False, "weekly limit reached", weekly.resets_at)

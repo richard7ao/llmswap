@@ -14,7 +14,7 @@ A 5-hour window starts at an account's first request and resets exactly five hou
 2. It is an OAuth login (API keys have no window) and the provider reports a 5-hour window.
 3. Its weekly window is not full.
 4. Its 5-hour window is cold, confirmed by a fresh usage read just before the ping.
-5. The usage reading is at most 15 minutes old and has no error, and a cold window is confirmed with a fresh read just before the ping. (An idle account whose response omits the 5-hour window, or a Codex window reported at 0% with a reset a full window away, counts as cold.)
+5. The usage reading is at most 15 minutes old and has no error, and a cold window is confirmed with a fresh read just before the ping. (A Claude account whose response omits the 5-hour window, or a Codex window reported at 0% with a reset a full window away, counts as cold. A Codex plan that reports only a weekly window has no 5-hour window to warm and is skipped; a Codex Business plan did exactly that on 5 Dec 2026.)
 6. It is outside quiet hours, and past the account's `--earliest` time if one is set.
 7. It was not pinged within the last 20 minutes, and the reading is not older than our own last ping (an old reading cannot show the window that ping started).
 8. It is not waiting out a failure: after a failed ping the account is retried after 5, 10, 20 ... minutes, at most 2 hours.

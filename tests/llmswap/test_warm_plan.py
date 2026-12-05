@@ -49,11 +49,6 @@ def test_no_windows_at_all_means_no_reading_so_no_ping():
     assert not plan.decide(view(five=False), ON, CFG, NOW).ping
 
 
-def test_an_idle_account_whose_response_omits_the_five_hour_window_is_cold():
-    d = plan.decide(view(five=False, week=Window("7d", 4.0, T + 86400, 604800)), ON, CFG, NOW)
-    assert d.ping
-
-
 def test_full_weekly_window_is_skipped():
     d = plan.decide(view(week=Window("7d", 100.0, T + 86400, 604800)), ON, CFG, NOW)
     assert not d.ping and d.reason == "weekly limit reached"
@@ -94,3 +89,12 @@ def test_failures_back_off_with_growing_delay():
     d = plan.decide(view(), ON, CFG, NOW, fail_count=2, last_attempt=T - 100)
     assert not d.ping and d.look_again_at == T - 100 + 600
     assert plan.decide(view(), ON, CFG, NOW, fail_count=2, last_attempt=T - 700).ping
+
+
+def test_missing_five_hour_window_is_cold_for_claude_but_a_planless_window_for_codex():
+    week = Window("7d", 4.0, T + 86400, 604800)
+    claude = view(five=False, week=week)
+    claude = AccountView("claude", "1", "a@x.io", usage=claude.usage)
+    assert plan.decide(claude, ON, CFG, NOW).ping
+    d = plan.decide(view(five=False, week=week), ON, CFG, NOW)
+    assert not d.ping and "no 5-hour window" in d.reason
