@@ -42,6 +42,7 @@ class GeminiProvider(ProfileProvider):
     auth_files = (".gemini/gemini-credentials.json", ".gemini/google_accounts.json")
     shared_entries = (".gemini/settings.json", ".gemini/GEMINI.md", ".gemini/commands", ".gemini/extensions")
     switchable = False
+    login_hint = "Gemini opens its sign-in. Choose 'Login with Google', finish in the browser, then type /quit."
 
     def live_home(self) -> Path:
         env = os.environ.get("GEMINI_CLI_HOME")
