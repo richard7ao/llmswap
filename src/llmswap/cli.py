@@ -359,14 +359,26 @@ def cmd_warm(args: argparse.Namespace) -> int:
             if not _confirm_terms(args.i_accept_provider_terms):
                 return 1
             cfg.terms_accepted = True
-        cfg.enabled = True
         if args.interval:
             cfg.interval_minutes = min(60, max(1, args.interval))
-        config.save_warm(cfg)
         if not args.no_schedule:
-            kind = schedule.install(cfg.interval_minutes)
+            # Install before saving "on", so a refused install never leaves
+            # warm-up marked on with nothing running it.
+            try:
+                kind = schedule.install(cfg.interval_minutes)
+            except Exception as exc:
+                config.save_warm(cfg)  # keeps the terms answer and the interval
+                return _err(
+                    f"could not install the scheduler ({exc}). Warm-up stays off. "
+                    "Run `llmswap warm enable` from a normal terminal, or use --no-schedule "
+                    "and run `llmswap warm tick` from your own scheduler."
+                )
+            cfg.enabled = True
+            config.save_warm(cfg)
             print(f"Warm-up on. Checking every {cfg.interval_minutes} min through {kind}.")
         else:
+            cfg.enabled = True
+            config.save_warm(cfg)
             print("Warm-up on. Run `llmswap warm tick` from your own scheduler.")
         return 0
     if act == "disable":

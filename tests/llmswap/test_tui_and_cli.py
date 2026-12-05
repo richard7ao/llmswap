@@ -185,3 +185,20 @@ def test_add_with_nothing_installed_says_so_and_fails(monkeypatch, capsys):
     monkeypatch.setattr(registry, "all_providers", lambda: [])
     assert cli._dispatch(["add"]) == 1
     assert "no supported CLI found" in capsys.readouterr().err
+
+
+def test_enable_stays_off_when_the_scheduler_refuses(monkeypatch, capsys):
+    from llmswap import cli, config
+    from llmswap.warm import schedule
+
+    cfg = config.load_warm()
+    cfg.accounts = {"codex:1": config.AccountWarm()}
+    config.save_warm(cfg)
+
+    def refuse(minutes):
+        raise RuntimeError("launchctl bootstrap failed")
+
+    monkeypatch.setattr(schedule, "install", refuse)
+    assert cli._dispatch(["warm", "enable", "--i-accept-provider-terms"]) == 1
+    assert "Warm-up stays off" in capsys.readouterr().err
+    assert config.load_warm().enabled is False

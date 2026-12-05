@@ -1,6 +1,6 @@
 [project]
 name = "llmswap-cli"
-version = "1.0.2"
+version = "1.0.3"
 description = "One account switcher for Claude Code, Codex and Gemini CLI: usage, rotation before limits, and warm-up pings"
 readme = "README.md"
 requires-python = ">=3.12"
