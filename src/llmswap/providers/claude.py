@@ -168,7 +168,10 @@ class ClaudeProvider(Provider):
             except ProviderError as exc:
                 return WarmOutcome(False, str(exc)[:120])
             env["CLAUDE_CONFIG_DIR"] = str(session_dir)
-        argv = ["claude", "-p", prompt, "--model", model or "haiku", "--output-format", "text"]
+        argv = [
+            "claude", "-p", prompt, "--model", model or "haiku", "--output-format", "text",
+            "--no-session-persistence", "--disable-slash-commands",
+        ]
         scratch = tempfile.mkdtemp(prefix="llmswap-warm-")
         try:
             proc = subprocess.run(

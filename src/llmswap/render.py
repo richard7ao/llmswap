@@ -73,6 +73,33 @@ def render_plain(groups: list[tuple[str, list[AccountView], bool]], now: float |
     return "\n".join(lines).rstrip() + "\n"
 
 
+def account_text(v: AccountView, now: float, bar_w: int = 24, pal: Palette = Palette.DARK) -> Text:
+    """One account as Rich text: a header line, then a bar per window."""
+    out = Text()
+    out.append("  ")
+    out.append(v.number, style=f"bold {pal.accent}")
+    out.append("  " + (v.alias or v.email or "(no email)"), style="bold" if v.active else "")
+    if v.alias and v.email:
+        out.append(f"  <{v.email}>", style=pal.muted)
+    if v.plan:
+        out.append(f"  [{v.plan}]", style=pal.info)
+    if v.active:
+        out.append("  ● active", style=pal.sev_ok)
+    if v.disabled:
+        out.append("  (disabled)", style=pal.muted)
+    out.append("\n")
+    for w in v.usage.windows:
+        pct = w.effective_pct(now)
+        out.append(f"     {w.key:>4}  ", style=pal.muted)
+        out.append_text(bar_cells(pct, bar_w, palette=pal))
+        out.append(f" {'?' if pct is None else f'{pct:.0f}%':>4}", style=pal.severity(pct))
+        tail = "idle" if w.resets_at is None else ("reset" if w.passed(now) else f"resets in {countdown(w.resets_at - now)}")
+        out.append(f"  {tail}\n", style=pal.muted)
+    if v.note and (v.usage.error or not v.usage.windows):
+        out.append(f"          {v.note}\n", style=pal.sev_warn if v.usage.error else pal.muted)
+    return out
+
+
 def render_rich(groups: list[tuple[str, list[AccountView], bool]], now: float | None = None) -> str:
     now = time.time() if now is None else now
     pal = Palette.DARK
@@ -87,27 +114,7 @@ def render_rich(groups: list[tuple[str, list[AccountView], bool]], now: float | 
         if not views:
             out.append("  no accounts saved\n", style=pal.muted)
         for v in views:
-            out.append("  ")
-            out.append(v.number, style=f"bold {pal.accent}")
-            out.append("  " + (v.alias or v.email or "(no email)"), style="bold" if v.active else "")
-            if v.alias and v.email:
-                out.append(f"  <{v.email}>", style=pal.muted)
-            if v.plan:
-                out.append(f"  [{v.plan}]", style=pal.info)
-            if v.active:
-                out.append("  ● active", style=pal.sev_ok)
-            if v.disabled:
-                out.append("  (disabled)", style=pal.muted)
-            out.append("\n")
-            for w in v.usage.windows:
-                pct = w.effective_pct(now)
-                out.append(f"     {w.key:>4}  ", style=pal.muted)
-                out.append_text(bar_cells(pct, bar_w, palette=pal))
-                out.append(f" {'?' if pct is None else f'{pct:.0f}%':>4}", style=pal.severity(pct))
-                tail = "idle" if w.resets_at is None else ("reset" if w.passed(now) else f"resets in {countdown(w.resets_at - now)}")
-                out.append(f"  {tail}\n", style=pal.muted)
-            if v.note and (v.usage.error or not v.usage.windows):
-                out.append(f"          {v.note}\n", style=pal.sev_warn if v.usage.error else pal.muted)
+            out.append_text(account_text(v, now, bar_w, pal))
         out.append("\n")
     buf = io.StringIO()
     Console(file=buf, force_terminal=printer.colors_enabled(), width=width, color_system="truecolor" if printer.colors_enabled() else None, highlight=False).print(out, end="")

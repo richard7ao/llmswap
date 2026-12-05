@@ -50,3 +50,39 @@ The two projections stay `--json`-only, since a linear projection is too rough t
 ## `cswap auto --json`
 
 `cswap auto --json` emits an event stream instead: one JSON object per line (`{"schemaVersion":1,"event":"switch","ts":…, …}`) with kinds like `poll`, `switch`, `no-switch`, `account-quarantined`, `all-exhausted`, `error`. The contract is additive: new kinds and fields may appear, so scripts should ignore unknown ones.
+
+## `llmswap list --json` (all providers)
+
+`llmswap list --json` prints one object covering every provider. The `llmswap claude list --json` payload above is unchanged.
+
+```json
+{
+  "version": 1,
+  "generated_at": 1796441831.0,
+  "providers": [
+    {
+      "id": "codex",
+      "display": "Codex",
+      "installed": true,
+      "capabilities": ["run", "switch", "usage", "warm"],
+      "accounts": [
+        {
+          "provider": "codex", "number": "1", "email": "a@example.com", "plan": "pro",
+          "alias": "", "active": true, "disabled": false, "kind": "oauth", "note": "",
+          "usage": {
+            "windows": [{"key": "5h", "used_pct": 42.0, "resets_at": 1796450000.0, "seconds": 18000, "label": ""}],
+            "fetched_at": 1796441800.0,
+            "error": null
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `version` is `1`; fields are added, never renamed or removed.
+- `windows[].key` is `5h`, `7d` or another duration (`1d`, `90m`); `resets_at` is epoch seconds, or `null` when no window is running (the next request starts one). A window whose `resets_at` is in the past describes a window that has ended.
+- `usage.error` is a short code (`token expired`, `http 429`, `not signed in`) and `windows` then holds the last good reading, if any.
+- `kind` is `oauth` or `api_key` (API-key accounts have no windows).
+- No field ever carries a token.

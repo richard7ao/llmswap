@@ -283,7 +283,7 @@ def cmd_warm(args: argparse.Namespace) -> int:
     if act in (None, "status"):
         return _warm_status(cfg)
     if act == "tick":
-        lines = runner.tick(dry_run=args.dry_run)
+        lines = runner.tick(dry_run=args.dry_run, force_enabled=args.dry_run)
         if not args.quiet:
             for ln in lines:
                 print(f"{ln.ref}: {ln.action} - {ln.detail}")
@@ -444,7 +444,10 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("account")
 
     sub.add_parser("tui", help="the dashboard").set_defaults(fn=lambda a: cmd_tui())
-    sub.add_parser("menubar", help="macOS menu bar").set_defaults(fn=lambda a: cmd_menubar())
+    s = sub.add_parser("menubar", help="macOS menu bar, kept running by launchd")
+    s.add_argument("--foreground", action="store_true", help="draw it in this process (what launchd runs)")
+    s.add_argument("--uninstall", action="store_true", help="stop it and remove the launchd job")
+    s.set_defaults(fn=cmd_menubar)
     return ap
 
 
@@ -454,10 +457,10 @@ def cmd_tui() -> int:
     return tui.run()
 
 
-def cmd_menubar() -> int:
+def cmd_menubar(args: argparse.Namespace) -> int:
     from llmswap import menubar
 
-    return menubar.run()
+    return menubar.run([f for f, on in (("--foreground", args.foreground), ("--uninstall", args.uninstall)) if on])
 
 
 def main(argv: list[str] | None = None) -> None:
