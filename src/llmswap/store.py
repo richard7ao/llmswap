@@ -63,6 +63,17 @@ class SlotStore:
     def lock(self, timeout: float = 15.0) -> FileLock:
         return FileLock(self.base / ".lock", timeout=timeout)
 
+    def lease(self, number: str, timeout: float = 0.0) -> FileLock:
+        """The right to use a slot's private home.
+
+        One login has one refresh token that rotates, so two processes must not
+        run on the same slot's home at once. A ``llmswap run`` session holds the
+        lease for its whole life; a switch, a ping or a usage read that would
+        touch the slot's login takes it too, and gives up (``LockError``) when
+        it is held instead of racing.
+        """
+        return FileLock(self.slot_dir(number) / ".lease", timeout=timeout)
+
     # -- roster ---------------------------------------------------------
     def load(self) -> dict:
         try:
@@ -105,7 +116,13 @@ class SlotStore:
         if data.get("active") == str(number):
             data["active"] = None
         self.save(data)
-        shutil.rmtree(self.slot_dir(number), ignore_errors=True)
+        # A login made with `llmswap login` exists only in its slot, so a removal
+        # moves it aside instead of deleting it.
+        src = self.slot_dir(number)
+        if src.exists():
+            dest = self.base / "removed" / f"{number}-{int(time.time())}"
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dest))
 
     def set_active(self, number: str | None) -> None:
         data = self.load()

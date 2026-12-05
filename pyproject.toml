@@ -15,7 +15,7 @@ authors = [
 license = {text = "MIT"}
 keywords = ["claude-code", "codex", "gemini-cli", "account-switcher", "rate-limit", "cli"]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
@@ -40,6 +40,10 @@ Upstream = "https://github.com/realiti4/claude-swap"
 
 [project.scripts]
 llmswap = "llmswap.cli:main"
+
+# A windowless launcher, so the scheduled warm-up does not flash a console on Windows.
+[project.gui-scripts]
+llmswap-w = "llmswap.cli:main"
 
 [build-system]
 requires = ["hatchling"]

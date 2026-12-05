@@ -181,7 +181,7 @@ class ClaudeProvider(Provider):
         except FileNotFoundError:
             return WarmOutcome(False, "`claude` not found")
         except subprocess.TimeoutExpired:
-            return WarmOutcome(False, "timed out")
+            return WarmOutcome(False, "timed out", ambiguous=True)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
         return WarmOutcome(proc.returncode == 0, "ok" if proc.returncode == 0 else f"exit {proc.returncode}")

@@ -14,10 +14,13 @@ llmswap is a fork of [claude-swap](https://github.com/realiti4/claude-swap) by O
 ## Install
 
 ```bash
-uv tool install llmswap-cli     # or: pipx install llmswap-cli
+uv tool install git+https://github.com/richard7ao/llmswap     # works today
+uv tool install llmswap-cli                                   # or: pipx install llmswap-cli (once on PyPI)
 ```
 
-The command is `llmswap`. (The name `llmswap` on PyPI belongs to an unrelated project, so the package is `llmswap-cli`.) Python 3.12+. Until the first PyPI release: `uv tool install git+https://github.com/richard7ao/llmswap`.
+The command is `llmswap`. (The name `llmswap` on PyPI belongs to an unrelated project, so the package is `llmswap-cli`.) Python 3.12+.
+
+llmswap ships claude-swap's `claude_swap` package inside it. Install it in its own tool environment (uv tool or pipx, as above) and do not put it in the same Python environment as the standalone `claude-swap` package: both provide `claude_swap`.
 
 ## Quick start
 
@@ -75,9 +78,14 @@ llmswap warm enable                   # installs the schedule
 llmswap warm status                   # what is due and when
 ```
 
-It is **opt-in and off by default**. `enable` installs a job in your platform's own scheduler (launchd on macOS, a systemd user timer or cron on Linux, Task Scheduler on Windows) that runs `llmswap warm tick` every five minutes. Most ticks do nothing: a tick pings an account only when its 5-hour window is cold, it is outside quiet hours, and it has not just been pinged. A failing account is retried with growing delay. `llmswap warm disable` removes the job. Details: [docs/warm-up.md](docs/warm-up.md).
+It is **opt-in and off by default**, and `llmswap warm enable` makes you confirm you have read the terms below before it installs anything. `enable` installs a job in your platform's own scheduler (launchd on macOS, a systemd user timer or cron on Linux, Task Scheduler on Windows) that runs `llmswap warm tick` every five minutes. Most ticks do nothing: a tick pings an account only when its 5-hour window is cold, it is outside quiet hours, and it has not just been pinged. A failing account is retried with growing delay. `llmswap warm disable` removes the job. Details: [docs/warm-up.md](docs/warm-up.md).
 
-**Use your own accounts, and check your provider's terms.** Warm-up sends real requests with your logins through the official CLIs and spends a little of your quota. Providers' terms may restrict automated or scheduled use of a subscription. You are responsible for checking Anthropic's and OpenAI's terms for your plan before you turn it on. Do not point it at accounts you do not own.
+**Read your provider's terms first.** Warm-up sends real requests with your own logins through the official CLIs, on a schedule, unattended, and spends a little of your quota.
+
+- Anthropic's [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) say you may not, "except when you are accessing our Services via an Anthropic API Key or where we otherwise explicitly permit it, … access the Services through automated or non-human means, whether through a bot, script, or otherwise." A scheduled `claude -p` on a Pro or Max login can fall under that. Team and Enterprise accounts are on different terms, and Anthropic may permit it explicitly; checking is your job. For that reason `warm add --all` skips Claude accounts: each one must be named.
+- OpenAI's [Terms of Use](https://openai.com/policies/terms-of-use/) bar "automatically or programmatically extracting data or Output" and making your account available to anyone else.
+
+Use only accounts you own. Turning warm-up on is your decision and your risk. The same goes for `llmswap auto` and `llmswap run`: they use your own logins, and you are responsible for how your plan's terms treat them.
 
 ## Menu bar (macOS)
 
@@ -90,23 +98,26 @@ Shows the fullest active window in the menu bar, every account's usage in the me
 
 ## Compared with the others
 
-What each project's own README says it does (checked 5 Dec 2026):
+What each project's own README says it does (checked 5 Dec 2026). Where another project does something llmswap does not, the table says so.
 
 | | llmswap | [claude-swap](https://github.com/realiti4/claude-swap) | [codex-swap](https://github.com/aneym/codex-swap) | [ccswap](https://github.com/errhythm/ccswap) | [Codex Switcher](https://github.com/Lampese/codex-switcher) | [PlanSwap](https://github.com/n2ns/planswap) | [cwarm](https://github.com/wonderbyte/cwarm) | [aisw](https://github.com/burakdede/aisw) |
 |---|---|---|---|---|---|---|---|---|
 | Claude Code | yes | yes | – | yes | – | yes | warm only | yes |
 | Codex | yes | – | yes | yes | yes | yes | – | yes |
-| Gemini CLI | yes | – | – | – | – | – | – | yes |
+| Gemini CLI | run only ¹ | – | – | – | – | – | – | switch |
+| Antigravity | – | – | – | yes | – | yes | – | – |
 | Switch without logging out | yes | yes | yes | yes | yes | yes | – | yes |
-| Live 5h / weekly usage | yes | yes | yes | yes | yes | yes | – | – |
+| Live 5h / weekly usage | Claude, Codex | yes | yes | yes | yes | yes | – | – |
 | Auto-rotate before a limit | yes | yes | at launch | yes | – | recommends | – | – |
 | Parallel sessions | yes | yes | – | yes | – | – | – | – |
+| Folder-to-account mapping | Claude only | yes | – | yes | – | – | – | – |
 | Terminal dashboard | yes | yes | – | yes | – | – | – | – |
 | Menu bar | macOS | macOS | – | macOS | yes (app) | – | – | – |
+| Other front ends | – | VS Code extension works | – | Raycast, T3 hub | – | VS Code | – | shell hook |
 | Scheduled warm-up | yes, native scheduler | – | manual `anchor` | during auto-switch | yes (app) | – | yes, Claude only | – |
 | Form | CLI | CLI | CLI | CLI | desktop app | VS Code | CLI | CLI |
 
-llmswap's differences: one provider interface (a new CLI is one module), warm-up that follows each account's own reset time and runs from the platform scheduler, and all of it behind one command. Research notes and what was borrowed from each: [docs/feature-map.md](docs/feature-map.md).
+llmswap's differences: one provider interface (a new CLI is one module), warm-up that follows each account's own reset time and runs from the platform scheduler, and a single command over Claude Code, Codex and Gemini CLI. Research notes and what was borrowed from each: [docs/feature-map.md](docs/feature-map.md).
 
 ## Safety
 

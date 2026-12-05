@@ -31,8 +31,33 @@ CRON_MARK = "# llmswap-warm"
 TASK_NAME = "llmswap-warm"
 
 
-def program() -> list[str]:
-    """The argv that runs llmswap: the console script, else this interpreter."""
+#: Variables that decide which store and which home a run reads. A scheduled job
+#: starts with almost no environment, so the ones set when it was installed are
+#: written into it; otherwise the tick would read a different store than the
+#: user's commands do.
+FORWARDED_ENV = (
+    "LLMSWAP_HOME", "CODEX_HOME", "GEMINI_CLI_HOME", "CLAUDE_CONFIG_DIR",
+    "CLAUDE_SECURESTORAGE_CONFIG_DIR", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
+)
+
+
+def forwarded_env() -> dict[str, str]:
+    return {k: os.environ[k] for k in FORWARDED_ENV if os.environ.get(k)}
+
+
+def program(*, windowless: bool = False) -> list[str]:
+    """The argv that runs llmswap: the console script, else this interpreter.
+
+    ``windowless`` (Windows) prefers the GUI-subsystem launcher so a scheduled run
+    does not flash a console window.
+    """
+    if windowless and sys.platform == "win32":
+        gui = shutil.which("llmswap-w")
+        if gui:
+            return [gui]
+        pyw = Path(sys.executable).with_name("pythonw.exe")
+        if pyw.exists():
+            return [str(pyw), "-m", "llmswap"]
     which = shutil.which("llmswap")
     if which:
         return [str(Path(os.path.abspath(which)))]
@@ -92,7 +117,7 @@ def launchd_plist(interval_minutes: int, prog: list[str] | None = None) -> bytes
             "StartInterval": max(60, interval_minutes * 60),
             "RunAtLoad": True,
             "ProcessType": "Background",
-            "EnvironmentVariables": {"PATH": search_path(prog)},
+            "EnvironmentVariables": {"PATH": search_path(prog), **forwarded_env()},
             "StandardOutPath": str(log),
             "StandardErrorPath": str(log),
         }
@@ -101,10 +126,12 @@ def launchd_plist(interval_minutes: int, prog: list[str] | None = None) -> bytes
 
 # -- systemd ---------------------------------------------------------------
 def systemd_units(interval_minutes: int, prog: list[str] | None = None) -> tuple[str, str]:
-    argv = " ".join(_quote(a) for a in tick_argv(prog))
+    argv = " ".join(_quote(a.replace("%", "%%")) for a in tick_argv(prog))
+    env = {"PATH": search_path(prog), **forwarded_env()}
+    env_lines = "".join(f'Environment="{k}={v.replace("%", "%%")}"\n' for k, v in env.items())
     service = (
         "[Unit]\nDescription=llmswap warm-up tick\n\n"
-        f"[Service]\nType=oneshot\nEnvironment=\"PATH={search_path(prog)}\"\nExecStart={argv}\n"
+        f"[Service]\nType=oneshot\n{env_lines}ExecStart={argv}\n"
     )
     timer = (
         "[Unit]\nDescription=llmswap warm-up schedule\n\n"
@@ -125,10 +152,23 @@ def systemd_dir() -> Path:
 
 
 # -- cron ------------------------------------------------------------------
+def cron_step(minutes: int) -> int:
+    """The largest divisor of 60 not above ``minutes``: cron's ``*/n`` restarts each
+    hour, so any other step leaves an uneven gap at the top of the hour."""
+    return max(d for d in (1, 2, 3, 4, 5, 6, 10, 12, 15, 20, 30, 60) if d <= max(1, minutes))
+
+
+def _cron_quote(text: str) -> str:
+    return "'" + text.replace("'", "'\\''").replace("%", "\\%") + "'"
+
+
 def cron_line(interval_minutes: int, prog: list[str] | None = None) -> str:
-    argv = " ".join(_quote(a) for a in tick_argv(prog))
-    step = f"*/{interval_minutes}" if interval_minutes < 60 else "0"
-    return f"{step} * * * * PATH={_quote(search_path(prog))} {argv} {CRON_MARK}"
+    step = cron_step(interval_minutes)
+    minute = f"*/{step}" if step < 60 else "0"
+    env = {"PATH": search_path(prog), **forwarded_env()}
+    assigns = " ".join(f"{k}={_cron_quote(v)}" for k, v in env.items())
+    argv = " ".join(_cron_quote(a) for a in tick_argv(prog))
+    return f"{minute} * * * * {assigns} {argv} {CRON_MARK}"
 
 
 def merge_crontab(existing: str, line: str | None) -> str:
@@ -140,7 +180,12 @@ def merge_crontab(existing: str, line: str | None) -> str:
 
 # -- Task Scheduler --------------------------------------------------------
 def schtasks_create_args(interval_minutes: int, prog: list[str] | None = None) -> list[str]:
-    cmd = subprocess.list2cmdline(tick_argv(prog))
+    argv = tick_argv(prog or program(windowless=True))
+    cmd = subprocess.list2cmdline(argv)
+    env = forwarded_env()
+    if env:  # only now is a shell needed (and a console window with it)
+        sets = " && ".join(f'set "{k}={v}"' for k, v in env.items())
+        cmd = f'cmd /c "{sets} && {cmd}"'
     return ["schtasks", "/Create", "/F", "/SC", "MINUTE", "/MO", str(interval_minutes), "/TN", TASK_NAME, "/TR", cmd]
 
 
@@ -210,7 +255,7 @@ def installed() -> bool:
     except ProviderError:
         return False
     if kind == "launchd":
-        return la.plist_path(LABEL).exists()
+        return la.plist_path(LABEL).exists() and la.is_loaded(LABEL)
     if kind == "systemd":
         return (systemd_dir() / f"{UNIT}.timer").exists()
     if kind == "cron":

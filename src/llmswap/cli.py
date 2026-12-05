@@ -23,7 +23,7 @@ from datetime import datetime
 from llmswap import __version__
 from llmswap.model import AccountView
 from llmswap.providers import registry
-from llmswap.providers.base import Provider, ProviderError, exec_spec, resolve_ref
+from llmswap.providers.base import Provider, ProviderError, resolve_ref
 
 JSON_VERSION = 1
 
@@ -139,11 +139,7 @@ def provider_command(provider: Provider, verb: str, rest: list[str]) -> int:
             head, tail = rest[:1], rest[1:]
         if not head:
             return _err(f"usage: llmswap {p.id} run <account> [-- args for {p.binary}]")
-        run = getattr(p, "run", None)
-        if run is not None:
-            run(head[0], tail)
-            return 0
-        exec_spec(p.run_spec(head[0], tail))
+        p.run(head[0], tail)
     elif verb == "alias":
         parser.add_argument("account")
         parser.add_argument("alias")
@@ -205,17 +201,19 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 def cmd_add(args: argparse.Namespace) -> int:
     """Save every installed provider's current login."""
-    code = 0
     targets = [registry.get(args.provider)] if args.provider else [p for p in registry.all_providers() if p.installed()]
+    if not targets:
+        return _err("no supported CLI found (claude, codex, gemini). Install one and sign in first.")
+    saved = 0
     for p in targets:
         try:
             _announce(p.add(), "Saved")
+            saved += 1
         except ProviderError as exc:
             if args.provider:
                 return _err(str(exc))
             print(f"{p.display}: {exc}", file=sys.stderr)
-            code = code or 0
-    return code
+    return 0 if saved else 1
 
 
 # ---------------------------------------------------------------------------
@@ -259,6 +257,33 @@ def cmd_auto(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # warm
 # ---------------------------------------------------------------------------
+TERMS = """\
+Warm-up sends real requests with your own logins, on a schedule, with no one at the keyboard.
+
+  Anthropic's Consumer Terms (https://www.anthropic.com/legal/consumer-terms), section on what
+  you may not do: "Except when you are accessing our Services via an Anthropic API Key or where
+  we otherwise explicitly permit it, to access the Services through automated or non-human means,
+  whether through a bot, script, or otherwise."
+  A scheduled `claude -p` on a Pro or Max login can fall under that. Claude accounts on
+  Team or Enterprise terms, or with permission from Anthropic, are your own call.
+
+  OpenAI's Terms of Use (https://openai.com/policies/terms-of-use/) bar "automatically or
+  programmatically extracting data or Output" and sharing or making your account available to others.
+
+Turning this on is your decision and your risk: llmswap does not check your plan's terms for you.
+Only use accounts you own."""
+
+
+def _confirm_terms(accepted_flag: bool) -> bool:
+    print(TERMS)
+    if accepted_flag:
+        return True
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("\nRe-run with --i-accept-provider-terms to confirm you have read this.", file=sys.stderr)
+        return False
+    return input("\nType 'yes' to confirm you have read this and want warm-up on: ").strip().lower() == "yes"
+
+
 def _clock(epoch: float | None) -> str:
     return "-" if epoch is None else datetime.fromtimestamp(epoch).astimezone().strftime("%a %H:%M")
 
@@ -291,9 +316,15 @@ def cmd_warm(args: argparse.Namespace) -> int:
     if act == "add":
         refs = [_canon(r) for r in args.accounts]
         if args.all:
+            # Claude is left out of --all on purpose: Anthropic's terms are the
+            # strictest (see `llmswap warm enable`), so each Claude account is a
+            # deliberate, named choice.
             refs = [f"{p.id}:{v.number}" for p in registry.all_providers()
-                    if "warm" in p.capabilities and p.installed() for v in p.accounts() if v.kind == "oauth"]
+                    if p.id != "claude" and "warm" in p.capabilities and p.installed()
+                    for v in p.accounts() if v.kind == "oauth"]
         for ref in refs:
+            if "warm" not in registry.get(ref.partition(":")[0]).capabilities:
+                return _err(f"{ref.partition(':')[0]} has no 5-hour window to warm")
             cfg.accounts[ref] = config.AccountWarm(model=args.model, earliest=args.earliest)
         config.save_warm(cfg)
         print("Warm-up accounts: " + (", ".join(sorted(cfg.accounts)) or "none"))
@@ -317,6 +348,10 @@ def cmd_warm(args: argparse.Namespace) -> int:
     if act == "enable":
         if not cfg.accounts:
             return _err("choose accounts first: llmswap warm add codex:1 claude:1 (or --all)")
+        if not cfg.terms_accepted:
+            if not _confirm_terms(args.i_accept_provider_terms):
+                return 1
+            cfg.terms_accepted = True
         cfg.enabled = True
         if args.interval:
             cfg.interval_minutes = min(60, max(1, args.interval))
@@ -436,6 +471,7 @@ def build_parser() -> argparse.ArgumentParser:
     t.add_argument("end", nargs="?")
     t.add_argument("--off", action="store_true")
     t = ws.add_parser("enable", help="turn warm-up on and install the scheduler")
+    t.add_argument("--i-accept-provider-terms", action="store_true", help="confirm you have read your providers' terms (asked once)")
     t.add_argument("--interval", type=int)
     t.add_argument("--no-schedule", action="store_true")
     t = ws.add_parser("disable", help="turn warm-up off and remove the scheduler")

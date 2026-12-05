@@ -32,6 +32,8 @@ import queue
 import subprocess
 import threading
 import time
+import tomllib
+from datetime import datetime
 from pathlib import Path
 
 from llmswap import __version__
@@ -57,27 +59,45 @@ def _read_auth(home: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def windows_from_payload(payload: dict) -> tuple[list[Window], str | None]:
+COLD_SLACK_S = 90
+
+
+def _window(used, seconds, reset_at, now: float) -> Window:
+    """A window as the account's usage shows it.
+
+    Codex reports a window nobody has started as 0% used with a reset a full
+    window away (ccswap documents the same reading). That is a cold window: no
+    ``resets_at``, so the next request is what starts it.
+    """
+    cold = (
+        used == 0
+        and seconds
+        and reset_at
+        and reset_at - now >= seconds - COLD_SLACK_S
+    )
+    return Window(
+        key=Window.key_for_seconds(seconds),
+        used_pct=float(used) if used is not None else None,
+        resets_at=None if cold or not reset_at else float(reset_at),
+        seconds=seconds,
+    )
+
+
+def windows_from_payload(payload: dict, now: float | None = None) -> tuple[list[Window], str | None]:
     """Turn a ``wham/usage`` payload into windows and the plan label."""
+    now = time.time() if now is None else now
     out: list[Window] = []
     limit = payload.get("rate_limit") or {}
     for name in ("primary_window", "secondary_window"):
         w = limit.get(name)
         if not isinstance(w, dict):
             continue
-        seconds = w.get("limit_window_seconds")
-        out.append(
-            Window(
-                key=Window.key_for_seconds(seconds),
-                used_pct=float(w["used_percent"]) if w.get("used_percent") is not None else None,
-                resets_at=float(w["reset_at"]) if w.get("reset_at") else None,
-                seconds=seconds,
-            )
-        )
+        out.append(_window(w.get("used_percent"), w.get("limit_window_seconds"), w.get("reset_at"), now))
     return out, payload.get("plan_type")
 
 
-def windows_from_rpc(result: dict) -> list[Window]:
+def windows_from_rpc(result: dict, now: float | None = None) -> list[Window]:
+    now = time.time() if now is None else now
     snap = result.get("rateLimits") or {}
     by_id = result.get("rateLimitsByLimitId") or {}
     snap = by_id.get("codex") or snap
@@ -87,15 +107,7 @@ def windows_from_rpc(result: dict) -> list[Window]:
         if not isinstance(w, dict):
             continue
         mins = w.get("windowDurationMins")
-        seconds = mins * 60 if mins else None
-        out.append(
-            Window(
-                key=Window.key_for_seconds(seconds),
-                used_pct=float(w["usedPercent"]) if w.get("usedPercent") is not None else None,
-                resets_at=float(w["resetsAt"]) if w.get("resetsAt") else None,
-                seconds=seconds,
-            )
-        )
+        out.append(_window(w.get("usedPercent"), mins * 60 if mins else None, w.get("resetsAt"), now))
     return out
 
 
@@ -104,7 +116,7 @@ def rpc_rate_limits(home: Path, *, timeout: float = 25.0) -> dict:
     env = dict(os.environ, CODEX_HOME=str(home))
     try:
         proc = subprocess.Popen(
-            ["codex", "app-server"],
+            ["codex", "-c", 'cli_auth_credentials_store="file"', "app-server"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -192,6 +204,31 @@ class CodexProvider(ProfileProvider):
             digest = hashlib.sha256(str(key).encode()).hexdigest()[:12]
             return Identity(email="", account_id=f"key-{digest}", plan="api key", kind="api_key")
         return None
+
+    def store_problem(self) -> str | None:
+        """Codex keeps its login in the OS keyring when `config.toml` says so; llmswap swaps files."""
+        try:
+            cfg = tomllib.loads((self.live_home() / "config.toml").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        mode = cfg.get("cli_auth_credentials_store")
+        if mode in ("keyring", "auto"):
+            return (
+                f'Codex is set to keep its login in the OS keyring (cli_auth_credentials_store = "{mode}" in '
+                f'{self.live_home() / "config.toml"}), so there is no auth.json for llmswap to save or swap. '
+                'Set it to "file", run `codex login` again, then retry.'
+            )
+        return None
+
+    def freshness(self, home: Path) -> float:
+        auth = _read_auth(home) or {}
+        stamp = auth.get("last_refresh")
+        if isinstance(stamp, str):
+            try:
+                return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                pass
+        return super().freshness(home)
 
     def login_argv(self, *, device: bool) -> list[str]:
         argv = ["codex", "-c", 'cli_auth_credentials_store="file"', "login"]

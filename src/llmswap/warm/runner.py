@@ -23,7 +23,8 @@ from llmswap.providers import registry
 from llmswap.providers.base import ProviderError, resolve_ref
 from llmswap.warm import plan
 
-SETTLE_S = 4.0  # let the provider register the request before reading back
+SETTLE_S = 4.0
+MAX_READING_AGE_S = 15 * 60  # a ping needs a reading at most this old, free of errors  # let the provider register the request before reading back
 
 
 @dataclass(frozen=True)
@@ -135,17 +136,30 @@ def _one(ref, account, cfg, now, dry_run, state, sleep) -> Line:
     decision = decide(view)
     if not decision.ping:
         return Line(ref, "skipped", decision.reason, decision.look_again_at)
-    if view.usage.error and not view.usage.windows:
-        return Line(ref, "skipped", f"no usage reading ({view.usage.error})")
+    t = now.timestamp()
+    fetched = view.usage.fetched_at
+    if view.usage.error or fetched is None or t - fetched > MAX_READING_AGE_S:
+        why = view.usage.error or "reading is too old"
+        return Line(ref, "skipped", f"no fresh usage ({why})")
     if dry_run:
         return Line(ref, "would-ping", decision.reason)
 
-    t = now.timestamp()
-    outcome = provider.warm(view.number, prompt=cfg.prompt, model=account.model)
+    # The guard is written before the request: a crash or a timeout mid-ping
+    # must not turn into a second ping on the next tick.
+    previous_warm = rec.get("last_warm")
+    rec["last_warm"] = t
     rec["last_attempt"] = t
+    state[ref] = rec
+    _save_state(state)
+    outcome = provider.warm(view.number, prompt=cfg.prompt, model=account.model)
+    if not outcome.ok and not outcome.ambiguous:
+        # The request definitely did not go through: the guard is not needed.
+        if previous_warm is None:
+            rec.pop("last_warm", None)
+        else:
+            rec["last_warm"] = previous_warm
     if outcome.ok:
-        rec.update(last_warm=t, fail_count=0, last_result="ok")
-        state[ref] = rec
+        rec.update(fail_count=0, last_result="ok")
         _log(f"{ref} pinged ok")
         sleep(SETTLE_S)
         provider.refresh_usage([view.number], force=True)

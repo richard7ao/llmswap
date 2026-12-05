@@ -38,7 +38,7 @@ class FakeProvider(Provider):
     def refresh_usage(self, refs=None, *, force=False):
         pass
 
-    add = login = remove = switch = run_spec = set_alias = set_disabled = lambda *a, **k: None
+    add = login = remove = switch = run_spec = run = set_alias = set_disabled = lambda *a, **k: None
 
 
 @pytest.fixture
@@ -100,3 +100,20 @@ def test_second_pass_while_one_runs_returns_at_once(fake):
         assert "another warm-up pass" in line.detail and fake.pings == []
     finally:
         held.release()
+
+
+def test_a_stale_or_failed_reading_never_drives_a_ping(fake, monkeypatch):
+    real = fake.accounts
+    fake.accounts = lambda refresh=False: [AccountView("fake", "1", "a@x.io", usage=UsageReading((Window("5h", 0.0, None, 18000),), fetched_at=time.time() - 3600))]
+    (line,) = tick(fake)
+    assert line.action == "skipped" and "no fresh usage" in line.detail and fake.pings == []
+    fake.accounts = lambda refresh=False: [AccountView("fake", "1", "a@x.io", usage=UsageReading((Window("5h", 0.0, None, 18000),), fetched_at=time.time(), error="http 500"))]
+    (line,) = tick(fake)
+    assert line.action == "skipped" and fake.pings == []
+
+
+def test_a_timed_out_ping_keeps_the_guard_so_it_is_not_repeated(fake, monkeypatch):
+    fake.warm = lambda ref, prompt, model=None: WarmOutcome(False, "timed out", ambiguous=True)
+    (line,) = tick(fake)
+    assert line.action == "failed"
+    assert runner.load_state()["fake:1"]["last_warm"] > 0

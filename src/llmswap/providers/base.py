@@ -17,11 +17,17 @@ Rules this module holds for every provider built on it:
 * A live login is written into a slot only when its identity matches that
   slot. Anything else would overwrite another account's only refresh token.
 * A login in the default home that matches no slot is never overwritten.
+* Two processes never use one slot's login at once: ``llmswap run`` holds the
+  slot's lease for its whole life, and a switch, a ping or a usage read that
+  would touch the slot takes the lease too or gives up.
+* A login file that cannot be read is treated as a login that may be someone's
+  only copy: it is not overwritten unless a saved slot holds identical bytes.
 * Tokens are never printed or logged; only identities and short error codes.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -62,8 +68,12 @@ class RunSpec:
 
 @dataclass(frozen=True)
 class WarmOutcome:
+    """``ambiguous`` means the request may have reached the provider (a timeout), so
+    the window may have started even though no success was seen."""
+
     ok: bool
     detail: str = ""
+    ambiguous: bool = False
 
 
 class Provider(ABC):
@@ -96,6 +106,10 @@ class Provider(ABC):
 
     @abstractmethod
     def run_spec(self, ref: str, args: list[str]) -> RunSpec: ...
+
+    @abstractmethod
+    def run(self, ref: str, args: list[str]) -> None:
+        """Run the CLI as ``ref`` in this terminal and exit with its status."""
 
     @abstractmethod
     def set_alias(self, ref: str, alias: str) -> None: ...
@@ -166,6 +180,19 @@ class ProfileProvider(Provider):
     @abstractmethod
     def warm_argv(self, prompt: str, model: str | None) -> list[str]: ...
 
+    def store_problem(self) -> str | None:
+        """Why the default login cannot be swapped as files, or None when it can."""
+        return None
+
+    def freshness(self, home: Path) -> float:
+        """How recent the login in ``home`` is (bigger is newer). The newest copy wins
+        when the live login is captured back into its slot."""
+        times = [(home / rel).stat().st_mtime for rel in self.auth_files if (home / rel).exists()]
+        return max(times, default=0.0)
+
+    #: Login files whose bytes are not JSON (encrypted by the CLI itself).
+    opaque_files: tuple[str, ...] = ()
+
     # -- helpers -----------------------------------------------------------
     def _env_for(self, home: Path) -> dict[str, str]:
         env = {k: v for k, v in os.environ.items() if k not in self.override_env}
@@ -177,10 +204,38 @@ class ProfileProvider(Provider):
         return all((home / rel).is_file() for rel in self.auth_files)
 
     def _copy_auth(self, src: Path, dst: Path) -> None:
+        """Copy the login files, each parsed first and published atomically.
+
+        The CLI may be writing a file as it is read; a truncated copy would
+        replace a good one, so a file that does not parse is read once more
+        and then refused.
+        """
+        blobs: dict[str, bytes] = {}
         for rel in self.auth_files:
+            blobs[rel] = self._read_valid(src / rel, rel)
+        for rel, data in blobs.items():
             target = dst / rel
             target.parent.mkdir(parents=True, exist_ok=True)
-            atomic_write_bytes(target, (src / rel).read_bytes(), mode=0o600)
+            atomic_write_bytes(target, data, mode=0o600)
+
+    def _read_valid(self, path: Path, rel: str) -> bytes:
+        for attempt in (1, 2):
+            data = path.read_bytes()
+            if rel in self.opaque_files or not rel.endswith(".json"):
+                return data
+            try:
+                json.loads(data)
+                return data
+            except ValueError:
+                if attempt == 1:
+                    time.sleep(0.4)
+        raise ProviderError(f"{rel} is not readable right now (it may be mid-write); try again in a moment.")
+
+    def _same_bytes(self, a: Path, b: Path) -> bool:
+        try:
+            return all((a / rel).read_bytes() == (b / rel).read_bytes() for rel in self.auth_files)
+        except OSError:
+            return False
 
     def _live_identity(self) -> Identity | None:
         try:
@@ -260,6 +315,9 @@ class ProfileProvider(Provider):
 
     def add(self, *, slot: str | None = None) -> AccountView:
         live = self.live_home()
+        problem = self.store_problem()
+        if problem:
+            raise ProviderError(problem)
         ident = self.read_identity(live)
         if ident is None or not self._auth_present(live):
             raise ProviderError(
@@ -302,13 +360,15 @@ class ProfileProvider(Provider):
             self.cache.forget(rec.number)
 
     def _capture_live(self) -> str | None:
-        """Copy the live login back into the slot that owns it."""
+        """Copy the live login back into the slot that owns it, if the live copy is the newer."""
         live = self._live_identity()
         if live is None:
             return None
         for rec in self.store.records():
             if rec.identity.same_account(live):
-                self._copy_auth(self.live_home(), self.store.home(rec.number))
+                slot_home = self.store.home(rec.number)
+                if not self._auth_present(slot_home) or self.freshness(self.live_home()) >= self.freshness(slot_home):
+                    self._copy_auth(self.live_home(), slot_home)
                 return rec.number
         return None
 
@@ -316,35 +376,56 @@ class ProfileProvider(Provider):
         if not self.switchable:
             raise ProviderError(
                 f"{self.display} keeps its default login where llmswap cannot swap it. "
-                f"Use `llmswap run {self.id} <account>` to run as an account."
+                f"Use `llmswap run {self.id}:<account>` to run as an account."
             )
+        problem = self.store_problem()
+        if problem:
+            raise ProviderError(problem)
         with self.store.lock():
             records = [r for r in self.store.records() if not r.disabled or ref]
             if not records:
                 raise ProviderError(f"no {self.display} accounts saved. Run `llmswap {self.id} add`.")
             live = self._live_identity()
             owner = self.active_number()
-            if live is not None and owner is None and self._auth_present(self.live_home()):
-                raise ProviderError(
-                    f"{self.display} is signed in as {live.email or 'an account'} that llmswap has not saved. "
-                    f"Run `llmswap {self.id} add` first so this login is not lost."
-                )
+            if owner is None and self._auth_present(self.live_home()):
+                if live is not None:
+                    raise ProviderError(
+                        f"{self.display} is signed in as {live.email or 'an account'} that llmswap has not saved. "
+                        f"Run `llmswap {self.id} add` first so this login is not lost."
+                    )
+                if not any(self._same_bytes(self.live_home(), self.store.home(r.number)) for r in self.store.records()):
+                    raise ProviderError(
+                        f"The {self.display} login file cannot be read, and no saved account holds a copy of it, "
+                        "so it was left alone. Sign in again or restore it, then retry."
+                    )
             if ref is None:
                 nums = [r.number for r in records]
                 after = nums.index(owner) + 1 if owner in nums else 0
-                target = next(r for r in [records[(after + i) % len(records)] for i in range(len(records))])
+                target = records[after % len(records)]
             else:
                 target = self._resolve(ref)
             if owner == target.number:
                 return self._view(target, owner)
-            if owner is not None:
-                self._capture_live()
-            slot_home = self.store.home(target.number)
-            if not self._auth_present(slot_home):
-                raise ProviderError(f"slot {target.number} has no saved login; sign in again with `llmswap {self.id} login --slot {target.number}`.")
-            self._copy_auth(slot_home, self.live_home())
-            self.store.set_active(target.number)
+            lease = self.store.lease(target.number)
+            if not lease.acquire(timeout=0):
+                self._busy(target)
+            try:
+                if owner is not None:
+                    self._capture_live()
+                slot_home = self.store.home(target.number)
+                if not self._auth_present(slot_home):
+                    raise ProviderError(f"slot {target.number} has no saved login; sign in again with `llmswap {self.id} login --slot {target.number}`.")
+                self._copy_auth(slot_home, self.live_home())
+                self.store.set_active(target.number)
+            finally:
+                lease.release()
             return self._view(target, target.number)
+
+    def _busy(self, rec: SlotRecord):
+        raise ProviderError(
+            f"{self.display} account {rec.number} is in use by a running `llmswap run` session (or a ping). "
+            "Close it first: two copies of one login would fight over its refresh token."
+        )
 
     def _link_shared(self, home: Path) -> None:
         live = self.live_home()
@@ -373,6 +454,31 @@ class ProfileProvider(Provider):
             unset=self.override_env,
         )
 
+    def run(self, ref: str, args: list[str]) -> None:
+        """Run the CLI as ``ref`` and exit with its status.
+
+        The CLI runs as a child so the slot's lease is held for as long as it
+        lives. The default login's account runs plain, with no lease.
+        """
+        spec = self.run_spec(ref, args)
+        env = {k: v for k, v in os.environ.items() if k not in spec.unset}
+        env.update(spec.env)
+        exe = shutil.which(spec.argv[0], path=env.get("PATH")) or spec.argv[0]
+        lease = None
+        if spec.env:
+            rec = self._resolve(ref)
+            lease = self.store.lease(rec.number)
+            if not lease.acquire(timeout=0):
+                self._busy(rec)
+        try:
+            code = subprocess.call([exe, *spec.argv[1:]], env=env)
+        except KeyboardInterrupt:
+            code = 130
+        finally:
+            if lease is not None:
+                lease.release()
+        raise SystemExit(code)
+
     def set_alias(self, ref: str, alias: str) -> None:
         with self.store.lock():
             rec = self._resolve(ref)
@@ -395,6 +501,10 @@ class ProfileProvider(Provider):
             return UsageReading(error=None, fetched_at=time.time())
         is_active = rec.number == active
         home = self.live_home() if is_active else self.store.home(rec.number)
+        lease = None if is_active else self.store.lease(rec.number)
+        if lease is not None and not lease.acquire(timeout=0):
+            kept = previous.windows if previous else ()
+            return UsageReading(windows=kept, fetched_at=previous.fetched_at if previous else None, error="in use")
         try:
             windows, plan = self.fetch_windows(home, may_refresh=not is_active)
         except UsageError as exc:
@@ -403,6 +513,9 @@ class ProfileProvider(Provider):
         except Exception:
             kept = previous.windows if previous else ()
             return UsageReading(windows=kept, fetched_at=previous.fetched_at if previous else None, error="read failed")
+        finally:
+            if lease is not None:
+                lease.release()
         if plan and plan != rec.plan:
             rec.plan = plan
             self.store.put(rec)
@@ -430,6 +543,16 @@ class ProfileProvider(Provider):
             return WarmOutcome(False, "warm-up is not supported for this provider")
         rec = self._resolve(ref)
         spec = self.run_spec(rec.number, [])
+        lease = self.store.lease(rec.number) if spec.env else None
+        if lease is not None and not lease.acquire(timeout=0):
+            return WarmOutcome(False, "account is in use by a running session")
+        try:
+            return self._ping(spec, prompt, model)
+        finally:
+            if lease is not None:
+                lease.release()
+
+    def _ping(self, spec: RunSpec, prompt: str, model: str | None) -> WarmOutcome:
         argv = self.warm_argv(prompt, model)
         env = {k: v for k, v in os.environ.items() if k not in spec.unset}
         env.update(spec.env)
@@ -447,7 +570,7 @@ class ProfileProvider(Provider):
         except FileNotFoundError:
             return WarmOutcome(False, f"`{self.binary}` not found")
         except subprocess.TimeoutExpired:
-            return WarmOutcome(False, "timed out")
+            return WarmOutcome(False, "timed out", ambiguous=True)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
         if proc.returncode == 0:

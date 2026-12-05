@@ -45,8 +45,13 @@ def test_unlisted_or_disabled_accounts_are_never_pinged():
     assert not plan.decide(view(kind="api_key"), ON, CFG, NOW).ping
 
 
-def test_provider_without_a_five_hour_window_is_skipped():
+def test_no_windows_at_all_means_no_reading_so_no_ping():
     assert not plan.decide(view(five=False), ON, CFG, NOW).ping
+
+
+def test_an_idle_account_whose_response_omits_the_five_hour_window_is_cold():
+    d = plan.decide(view(five=False, week=Window("7d", 4.0, T + 86400, 604800)), ON, CFG, NOW)
+    assert d.ping
 
 
 def test_full_weekly_window_is_skipped():

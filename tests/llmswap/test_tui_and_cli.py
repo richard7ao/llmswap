@@ -120,9 +120,10 @@ def test_warm_add_enable_flow_writes_config_and_installs_schedule(fake_world, mo
     monkeypatch.setattr(schedule, "install", lambda minutes: installed.append(minutes) or "launchd")
     assert cli._dispatch(["warm", "add", "codex:1"]) == 0
     assert cli._dispatch(["warm", "quiet", "23:00", "07:00"]) == 0
-    assert cli._dispatch(["warm", "enable", "--interval", "10"]) == 0
+    assert cli._dispatch(["warm", "enable", "--interval", "10"]) == 1  # terms not accepted
+    assert cli._dispatch(["warm", "enable", "--interval", "10", "--i-accept-provider-terms"]) == 0
     cfg = config.load_warm()
-    assert cfg.enabled and cfg.interval_minutes == 10 and "codex:1" in cfg.accounts
+    assert cfg.enabled and cfg.terms_accepted and cfg.interval_minutes == 10 and "codex:1" in cfg.accounts
     assert (cfg.quiet_start, cfg.quiet_end) == ("23:00", "07:00")
     assert installed == [10]
 
@@ -153,3 +154,31 @@ def test_menu_bar_service_plist_runs_foreground_under_keepalive():
     plist = plistlib.loads(menubar.service_plist())
     assert plist["Label"] == "com.llmswap.menubar" and plist["ProgramArguments"][-2:] == ["menubar", "--foreground"]
     assert plist["KeepAlive"] == {"SuccessfulExit": False}
+
+
+def test_warm_add_all_leaves_claude_out_and_gemini_is_rejected(monkeypatch, capsys):
+    from llmswap import config
+
+    class P:
+        def __init__(self, pid, caps):
+            self.id, self.display, self.binary, self.capabilities = pid, pid, pid, frozenset(caps)
+
+        def installed(self):
+            return True
+
+        def accounts(self, refresh=False):
+            return [AccountView(self.id, "1", "a@x.io")]
+
+    ps = {"claude": P("claude", {"warm", "usage"}), "codex": P("codex", {"warm", "usage"}), "gemini": P("gemini", {"run"})}
+    monkeypatch.setattr(registry, "all_providers", lambda: list(ps.values()))
+    monkeypatch.setattr(registry, "get", lambda pid: ps[pid])
+    monkeypatch.setattr(registry, "provider_ids", lambda: list(ps))
+    assert cli._dispatch(["warm", "add", "--all"]) == 0
+    assert set(config.load_warm().accounts) == {"codex:1"}
+    assert cli._dispatch(["warm", "add", "gemini:1"]) == 1
+
+
+def test_add_with_nothing_installed_says_so_and_fails(monkeypatch, capsys):
+    monkeypatch.setattr(registry, "all_providers", lambda: [])
+    assert cli._dispatch(["add"]) == 1
+    assert "no supported CLI found" in capsys.readouterr().err

@@ -87,10 +87,15 @@ class Identity:
     kind: str = "oauth"  # "oauth" | "api_key"
 
     def same_account(self, other: "Identity") -> bool:
-        if self.account_id and other.account_id:
-            return self.account_id == other.account_id and (
-                not (self.email and other.email) or self.email == other.email
-            )
+        """Whether two logins are one account.
+
+        When either side names an account (workspace) id, both must, and they
+        must match: one email can sit in two workspaces (personal and Team) that
+        are different accounts with different quotas. The email decides only
+        when neither side has an id.
+        """
+        if self.account_id or other.account_id:
+            return self.account_id == other.account_id
         return bool(self.email) and self.email == other.email
 
 

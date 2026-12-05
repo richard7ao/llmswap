@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from llmswap.config import AccountWarm, WarmConfig, parse_hhmm
-from llmswap.model import FIVE_HOUR_S, AccountView
+from llmswap.model import FIVE_HOUR_S, AccountView, Window
 
 MIN_SPACING_S = 20 * 60  # never ping one account twice within this
 WEEKLY_FULL_PCT = 99.0
@@ -77,9 +77,14 @@ def decide(
     if view.kind != "oauth":
         return Decision(False, "api key accounts have no window")
     window = view.usage.window("5h")
-    if window is None:
-        return Decision(False, "no 5-hour window reported for this account")
     weekly = view.usage.window("7d")
+    if window is None:
+        # An idle account's response may omit the 5-hour window entirely. With a
+        # weekly window present the reading itself is sound, so a missing 5-hour
+        # window means none is running; with nothing at all there is no reading.
+        if weekly is None:
+            return Decision(False, "no usage windows reported for this account")
+        window = Window("5h", 0.0, None, FIVE_HOUR_S)
     if weekly is not None and weekly.running(t) and (weekly.used_pct or 0) >= WEEKLY_FULL_PCT:
         return Decision(False, "weekly limit reached", weekly.resets_at)
     if window.running(t):

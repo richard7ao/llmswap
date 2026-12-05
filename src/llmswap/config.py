@@ -26,6 +26,7 @@ class AccountWarm:
 @dataclass
 class WarmConfig:
     enabled: bool = False
+    terms_accepted: bool = False  # the user confirmed they read their providers' terms
     interval_minutes: int = 5
     quiet_start: str | None = None  # "HH:MM" local; no pings from here ...
     quiet_end: str | None = None  # ... until here (may wrap midnight)
@@ -35,6 +36,7 @@ class WarmConfig:
     def to_json(self) -> dict:
         return {
             "enabled": self.enabled,
+            "terms_accepted": self.terms_accepted,
             "interval_minutes": self.interval_minutes,
             "quiet_hours": {"start": self.quiet_start, "end": self.quiet_end},
             "prompt": self.prompt,
@@ -61,6 +63,7 @@ class WarmConfig:
             interval = 5
         return cls(
             enabled=bool(data.get("enabled", False)),
+            terms_accepted=bool(data.get("terms_accepted", False)),
             interval_minutes=min(60, max(1, interval)),
             quiet_start=quiet.get("start"),
             quiet_end=quiet.get("end"),
