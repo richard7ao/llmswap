@@ -164,3 +164,48 @@ def test_a_window_nobody_started_reads_as_cold():
     five, week = codex_mod.windows_from_payload(payload, now=now)[0]
     assert five.resets_at is None and not five.running(now)
     assert week.resets_at == now + 100000
+
+
+# B5 ---------------------------------------------------------------------
+def test_concurrent_usage_writes_all_survive(tmp_path):
+    import threading
+
+    from llmswap.model import UsageReading
+    from llmswap.usage_cache import UsageCache
+
+    for _ in range(50):
+        base = tmp_path / f"c{_}"
+        cache = UsageCache(base)
+        workers = [threading.Thread(target=cache.put, args=(str(n), UsageReading())) for n in range(8)]
+        for t in workers:
+            t.start()
+        for t in workers:
+            t.join()
+        assert {str(n) for n in range(8)} == set(cache._load())
+
+
+def test_removing_an_account_in_use_is_refused(codex):
+    two_accounts(codex)
+    lease = codex.store.lease("2")
+    assert lease.acquire(timeout=0)
+    try:
+        with pytest.raises(ProviderError, match="in use"):
+            codex.remove("2")
+    finally:
+        lease.release()
+    assert codex.store.home("2").exists()
+    codex.remove("2")
+
+
+def test_running_sessions_counts_processes_and_survives_a_missing_tool(codex, monkeypatch):
+    class R:
+        stdout = "123\n456\n"
+
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: R())
+    assert codex.running_sessions() == 2
+
+    def boom(*a, **k):
+        raise FileNotFoundError
+
+    monkeypatch.setattr(subprocess, "run", boom)
+    assert codex.running_sessions() == 0

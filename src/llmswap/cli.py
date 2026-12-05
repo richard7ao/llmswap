@@ -129,7 +129,14 @@ def provider_command(provider: Provider, verb: str, rest: list[str]) -> int:
         a = parser.parse_args(rest)
         v = p.switch(a.account)
         _announce(v, "Now using")
-        if p.id == "codex":
+        n = p.running_sessions()
+        if n:
+            print(
+                f"Warning: {n} `{p.binary}` process(es) are running. A session on the default login keeps the old "
+                "login in memory and can write it back over this switch: restart it.",
+                file=sys.stderr,
+            )
+        elif p.id == "codex":
             print("Restart any running Codex session to pick up the new login.")
     elif verb == "run":
         if "--" in rest:

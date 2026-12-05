@@ -45,6 +45,9 @@ def fake_world(monkeypatch):
             Spy.switched.append(ref)
             return views()[1]
 
+        def running_sessions(self):
+            return 0
+
         def warm(self, ref, prompt, model=None):
             Spy.pinged.append(ref)
             return WarmOutcome(True)

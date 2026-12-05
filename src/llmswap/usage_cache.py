@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 
 from claude_swap.fsutil import atomic_write_text
+from claude_swap.locking import FileLock
 
 from llmswap.model import UsageReading
 
@@ -25,6 +26,10 @@ class UsageCache:
     def __init__(self, base: Path) -> None:
         self.path = base / "usage.json"
 
+    def _locked(self) -> FileLock:
+        """A fresh lock per call: threads of one process and other processes both exclude each other."""
+        return FileLock(self.path.with_name("usage.lock"), timeout=10.0)
+
     def _load(self) -> dict:
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
@@ -36,18 +41,21 @@ class UsageCache:
         return UsageReading.from_json(row["reading"]) if row else None
 
     def put(self, number: str, reading: UsageReading, *, attempted_at: float | None = None) -> None:
-        data = self._load()
-        data[str(number)] = {
-            "reading": reading.to_json(),
-            "attempted_at": attempted_at or time.time(),
-        }
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(self.path, json.dumps(data, indent=2))
+        with self._locked():
+            data = self._load()
+            data[str(number)] = {
+                "reading": reading.to_json(),
+                "attempted_at": attempted_at or time.time(),
+            }
+            atomic_write_text(self.path, json.dumps(data, indent=2))
 
     def forget(self, number: str) -> None:
-        data = self._load()
-        if data.pop(str(number), None) is not None:
-            atomic_write_text(self.path, json.dumps(data, indent=2))
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._locked():
+            data = self._load()
+            if data.pop(str(number), None) is not None:
+                atomic_write_text(self.path, json.dumps(data, indent=2))
 
     def due(self, number: str, now: float | None = None) -> bool:
         """True when a fresh network read is allowed for ``number``."""

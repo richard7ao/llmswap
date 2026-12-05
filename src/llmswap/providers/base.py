@@ -104,6 +104,10 @@ class Provider(ABC):
     def switch(self, ref: str | None = None) -> AccountView:
         """Make ``ref`` (or the next account) the default login."""
 
+    def running_sessions(self) -> int:
+        """Processes of this CLI that may hold the default login in memory (0 when unknown)."""
+        return 0
+
     @abstractmethod
     def run_spec(self, ref: str, args: list[str]) -> RunSpec: ...
 
@@ -356,8 +360,35 @@ class ProfileProvider(Provider):
     def remove(self, ref: str) -> None:
         with self.store.lock():
             rec = self._resolve(ref)
-            self.store.drop(rec.number)
+            # A running session has this slot's home as its working login; moving
+            # it away underneath would strand the session.
+            lease = self.store.lease(rec.number)
+            if not lease.acquire(timeout=0):
+                self._busy(rec)
+            try:
+                self.store.drop(rec.number)
+            finally:
+                lease.release()
             self.cache.forget(rec.number)
+
+    def running_sessions(self) -> int:
+        """How many processes named like this CLI are running (0 when it cannot tell).
+
+        A running CLI holds its login in memory and may write a refreshed token
+        over the file a switch just replaced. It cannot tell whether the process
+        uses the default login or a ``llmswap run`` slot, so the count is a hint.
+        """
+        try:
+            if sys.platform == "win32":
+                out = subprocess.run(
+                    ["tasklist", "/FI", f"IMAGENAME eq {self.binary}.exe", "/NH"],
+                    capture_output=True, text=True, timeout=5,
+                ).stdout
+                return out.lower().count(f"{self.binary}.exe")
+            out = subprocess.run(["pgrep", "-x", self.binary], capture_output=True, text=True, timeout=5).stdout
+            return len([ln for ln in out.split() if ln.isdigit() and int(ln) != os.getpid()])
+        except (OSError, subprocess.SubprocessError):
+            return 0
 
     def _capture_live(self) -> str | None:
         """Copy the live login back into the slot that owns it, if the live copy is the newer."""

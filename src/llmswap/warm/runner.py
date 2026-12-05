@@ -23,8 +23,8 @@ from llmswap.providers import registry
 from llmswap.providers.base import ProviderError, resolve_ref
 from llmswap.warm import plan
 
-SETTLE_S = 4.0
-MAX_READING_AGE_S = 15 * 60  # a ping needs a reading at most this old, free of errors  # let the provider register the request before reading back
+SETTLE_S = 4.0  # let the provider register the request before reading back
+MAX_READING_AGE_S = 15 * 60  # a ping needs a reading at most this old, free of errors
 
 
 @dataclass(frozen=True)
