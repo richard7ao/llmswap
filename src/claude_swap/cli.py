@@ -1361,11 +1361,11 @@ def _menubar_extra_missing() -> str | None:
 
     method = _detect_install_method()
     if method == "uv":
-        remedy = "uv tool install --force 'claude-swap[menubar]'"
+        remedy = "uv tool install --force 'llmswap-cli[menubar]'"
     elif method == "pipx":
-        remedy = "pipx install --force 'claude-swap[menubar]'"
+        remedy = "pipx install --force 'llmswap-cli[menubar]'"
     else:
-        remedy = "pip install 'claude-swap[menubar]'"
+        remedy = "pip install 'llmswap-cli[menubar]'"
     return f"The menu bar needs the 'menubar' extra. Install it with: {remedy}"
 
 
