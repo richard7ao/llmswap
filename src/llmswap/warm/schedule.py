@@ -42,6 +42,18 @@ def program() -> list[str]:
     return [sys.executable, "-m", "llmswap"]
 
 
+def search_path(prog: list[str] | None = None) -> str:
+    """PATH for the scheduled job: the installing shell's, so `claude` and `codex`
+    are found wherever npm, brew or a version manager put them."""
+    base = la._path_env(prog or program()).split(os.pathsep)
+    mine = [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    seen: list[str] = []
+    for d in [*mine, *base]:
+        if d not in seen:
+            seen.append(d)
+    return os.pathsep.join(seen)
+
+
 def tick_argv(prog: list[str] | None = None) -> list[str]:
     return [*(prog or program()), "warm", "tick", "--quiet"]
 
@@ -80,7 +92,7 @@ def launchd_plist(interval_minutes: int, prog: list[str] | None = None) -> bytes
             "StartInterval": max(60, interval_minutes * 60),
             "RunAtLoad": True,
             "ProcessType": "Background",
-            "EnvironmentVariables": {"PATH": la._path_env(prog)},
+            "EnvironmentVariables": {"PATH": search_path(prog)},
             "StandardOutPath": str(log),
             "StandardErrorPath": str(log),
         }
@@ -92,7 +104,7 @@ def systemd_units(interval_minutes: int, prog: list[str] | None = None) -> tuple
     argv = " ".join(_quote(a) for a in tick_argv(prog))
     service = (
         "[Unit]\nDescription=llmswap warm-up tick\n\n"
-        f"[Service]\nType=oneshot\nExecStart={argv}\n"
+        f"[Service]\nType=oneshot\nEnvironment=\"PATH={search_path(prog)}\"\nExecStart={argv}\n"
     )
     timer = (
         "[Unit]\nDescription=llmswap warm-up schedule\n\n"
@@ -116,7 +128,7 @@ def systemd_dir() -> Path:
 def cron_line(interval_minutes: int, prog: list[str] | None = None) -> str:
     argv = " ".join(_quote(a) for a in tick_argv(prog))
     step = f"*/{interval_minutes}" if interval_minutes < 60 else "0"
-    return f"{step} * * * * {argv} {CRON_MARK}"
+    return f"{step} * * * * PATH={_quote(search_path(prog))} {argv} {CRON_MARK}"
 
 
 def merge_crontab(existing: str, line: str | None) -> str:
