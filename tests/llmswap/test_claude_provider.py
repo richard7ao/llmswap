@@ -23,6 +23,16 @@ def test_usage_dict_becomes_five_hour_and_weekly_windows():
     assert claude_mod.windows_from_usage(None) == ()
 
 
+def test_stored_last_good_shape_uses_pct():
+    """The shape claude-swap 1.4.0 stores on a live account: ``pct``, plus scoped windows we ignore."""
+    usage = {
+        "seven_day": {"pct": 87.0, "resets_at": iso(3600), "countdown": "1h", "clock": "x"},
+        "scoped": [{"name": "Fable", "pct": 8.0, "resets_at": iso(3600)}],
+    }
+    (week,) = claude_mod.windows_from_usage(usage)
+    assert (week.key, week.used_pct) == ("7d", 87.0)
+
+
 def test_saved_account_shows_up_through_the_provider(temp_home, mock_claude_config, mock_credentials_file):
     p = ClaudeProvider()
     view = p.add()

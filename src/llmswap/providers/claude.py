@@ -6,8 +6,10 @@ mode). This adapter only maps it onto the provider interface. Claude accounts
 live in claude-swap's backup root, so an existing claude-swap install's
 accounts show up here unchanged.
 
-Usage windows are Claude's ``five_hour`` and ``seven_day`` entries
-(``utilization`` 0-100 and an ISO ``resets_at``), as ``oauth.py`` documents.
+Usage windows are the ``five_hour`` and ``seven_day`` entries of a stored
+``UsageEntry.last_good``: ``pct`` 0-100 and an ISO ``resets_at`` (seen in claude-swap
+1.4.0 on a live account). ``utilization`` is accepted too, the key of Anthropic's raw
+usage response.
 """
 
 from __future__ import annotations
@@ -41,7 +43,7 @@ def windows_from_usage(usage: dict | None) -> tuple[Window, ...]:
         w = usage.get(key)
         if not isinstance(w, dict):
             continue
-        util = w.get("utilization")
+        util = w.get("pct", w.get("utilization"))
         out.append(
             Window(
                 key=short,
