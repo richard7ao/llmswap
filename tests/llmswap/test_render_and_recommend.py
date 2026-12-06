@@ -19,7 +19,7 @@ def acct(number, pct5, pct7=10.0, active=False, **kw):
 def test_recommends_the_account_with_most_room_and_names_the_limiting_window():
     rec = recommend([acct(1, 63, active=True), acct(2, 12, 22, alias="work"), acct(3, 40)], NOW)
     assert rec.view.number == "2"
-    assert rec.text == "Use 2 · work — most room (22% of 7d)"
+    assert rec.text == "Use 2 · work — most room (22% used this week)"
 
 
 def test_no_recommendation_without_a_choice():
@@ -54,4 +54,4 @@ def test_bars_are_neutral_until_70_then_yellow_then_red():
 
 def test_plain_list_gets_the_recommendation_line():
     out = render.render_plain([("Claude Code", [acct(1, 63, active=True), acct(2, 12)], True)], NOW)
-    assert "  Use 2 · u2@x.io — most room (12% of 5h)" in out
+    assert "  Use 2 · u2@x.io — most room (12% used in the 5h window)" in out

@@ -14,6 +14,9 @@ from dataclasses import dataclass
 from llmswap.model import AccountView
 
 
+_PHRASE = {"5h": "used in the 5h window", "7d": "used this week"}
+
+
 @dataclass(frozen=True)
 class Recommendation:
     view: AccountView
@@ -22,7 +25,12 @@ class Recommendation:
 
     @property
     def text(self) -> str:
-        return f"Use {self.view.number} · {self.view.label} — most room ({self.pct:.0f}% of {self.window})"
+        return f"Use {self.view.number} · {self.view.label} — most room ({self.detail})"
+
+    @property
+    def detail(self) -> str:
+        """What the account has used of its fullest window: "3% used this week"."""
+        return f"{self.pct:.0f}% {_PHRASE.get(self.window, f'used in {self.window}')}"
 
 
 def recommend(views: list[AccountView], now: float | None = None) -> Recommendation | None:

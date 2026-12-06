@@ -165,11 +165,11 @@ def test_menu_bar_model_and_title():
     rows = [("codex", "Codex", views(), True), ("gemini", "Gemini CLI", [], False)]
     assert menubar.title_for(rows, now) == "◑ 42%"
     items = menubar.menu_model(rows, now)
-    assert items[1].title.strip().startswith("Use 2")  # the emptier account is recommended, with a Switch button
-    assert items[2].action == ("switch", "codex", "2")
-    acct = items[3]
+    # the recommendation is the action: one line, not a sentence followed by a button
+    assert items[1].action == ("switch", "codex", "2") and items[1].accent and "most room" in items[1].title
+    acct = items[2]
     assert "● 1  a@x.io" in acct.title
-    bars = items[4:6]  # the account's two windows sit under it, as in the dashboard
+    bars = items[3:5]  # the account's two windows sit under it, as in the dashboard
     assert all(b.mono and not b.enabled and "━" in b.title and "resets" in b.title for b in bars)
     assert bars[0].title.strip().startswith("5h") and bars[0].pct == 42.0
     assert len(bars[0].title) == len(bars[1].title) or bars[0].title.index("%") == bars[1].title.index("%")  # fixed columns
@@ -241,3 +241,17 @@ def test_menu_bar_title_is_the_active_five_hour_percent_and_falls_back_to_the_wo
     assert menubar.title_for([("codex", "Codex", [weekly_only], True)], now) == "◔ 30%"
     hot = AccountView("codex", "1", "a@x.io", active=True, usage=UsageReading((Window("5h", 95.0, now + 900, 18000), Window("7d", 10.0, now + 9e5, 604800))))
     assert menubar.title_for([("codex", "Codex", [hot], True)], now) == "● 95%"
+
+
+def test_open_dashboard_builds_a_terminal_command_without_opening_one(monkeypatch):
+    from llmswap import menubar
+
+    monkeypatch.setattr(menubar, "_program", lambda: ["/opt/my tools/llmswap"])
+    argv = menubar.dashboard_command()
+    assert argv[0] == "osascript" and 'do script "\'/opt/my tools/llmswap\'"' in argv[2]
+    ran = []
+    import subprocess
+
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: ran.append(cmd))
+    menubar.open_dashboard()
+    assert ran == [argv]

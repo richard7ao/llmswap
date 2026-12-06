@@ -88,9 +88,11 @@ def menu_model(rows: list[tuple[str, str, list[AccountView], bool]], now: float)
             out.append(Item("   no accounts saved", enabled=False))
         rec = recommend(views, now)
         if rec:
-            out.append(Item(f"   {rec.text}", enabled=False, accent=True))
-            if not rec.view.active:
-                out.append(Item(f"   Switch to {rec.view.number} · {rec.view.label}", ("switch", pid, rec.view.number)))
+            if rec.view.active:
+                out.append(Item(f"   {rec.text}", enabled=False, accent=True))
+            else:
+                # The recommendation is the action: one line, not a sentence followed by a button.
+                out.append(Item(f"   Switch to {rec.view.number} · {rec.view.label} — most room ({rec.detail})", ("switch", pid, rec.view.number), accent=True))
         for v in views:
             mark = "●" if v.active else "○"
             plan = f"  {v.plan}" if v.plan else ""
@@ -154,14 +156,18 @@ def uninstall_service() -> None:
     la.plist_path(LABEL).unlink(missing_ok=True)
 
 
-def open_dashboard() -> None:
-    """Open the terminal dashboard in Terminal.app."""
-    import subprocess
-
+def dashboard_command() -> list[str]:
+    """The osascript call that runs ``llmswap`` in a new Terminal window."""
     import shlex
 
     cmd = shlex.join(_program()).replace("\\", "\\\\").replace('"', '\\"')
-    subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{cmd}"', "-e", 'tell application "Terminal" to activate'], check=False)
+    return ["osascript", "-e", f'tell application "Terminal" to do script "{cmd}"', "-e", 'tell application "Terminal" to activate']
+
+
+def open_dashboard() -> None:
+    import subprocess
+
+    subprocess.run(dashboard_command(), check=False)
 
 
 # -- the app --------------------------------------------------------------------
@@ -230,6 +236,16 @@ def run_foreground() -> int:
             except Exception:
                 pass
 
+        def _tint_action(self, mi, title: str) -> None:
+            """A clickable item in the accent colour. Cosmetic, so never fatal."""
+            try:
+                colors = AppKit.NSColor
+                cyan = getattr(colors, "systemCyanColor", colors.systemTealColor)()
+                attrs = {AppKit.NSForegroundColorAttributeName: cyan, AppKit.NSFontAttributeName: AppKit.NSFont.menuFontOfSize_(0)}
+                mi._menuitem.setAttributedTitle_(AppKit.NSAttributedString.alloc().initWithString_attributes_(title, attrs))
+            except Exception:
+                pass
+
         def _label_view(self, text: str, *, bar: bool = False, pct: float | None = None, accent: bool = False):
             """A read-only row drawn as a view, so it keeps full colour (a disabled item is greyed).
 
@@ -269,7 +285,9 @@ def run_foreground() -> int:
 
         def _menu_item(self, item: Item):
             mi = rumps.MenuItem(item.title, callback=self._callback(item) if item.action else None)
-            if (item.mono or item.accent) and not item.action:
+            if item.accent and item.action:
+                self._tint_action(mi, item.title)
+            elif (item.mono or item.accent) and not item.action:
                 view = self._label_view(item.title.strip(), bar=item.mono, pct=item.pct, accent=item.accent)
                 if view is not None:
                     mi._menuitem.setView_(view)

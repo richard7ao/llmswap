@@ -13,7 +13,7 @@ uv tool install llmswap-cli          # or: pipx install llmswap-cli
   <img src="docs/img/dashboard.svg" alt="The llmswap dashboard in a terminal window: Claude Code, Codex and Gemini CLI accounts with usage bars, reset times and a line naming the account with the most room" width="820">
 </p>
 
-<p align="center"><kbd>r</kbd> Refresh &nbsp;·&nbsp; <kbd>s</kbd> Switch &nbsp;·&nbsp; <kbd>p</kbd> Ping &nbsp;·&nbsp; <kbd>w</kbd> Warm-up &nbsp;·&nbsp; <kbd>⌃P</kbd> Palette &nbsp;·&nbsp; <kbd>q</kbd> Quit</p>
+<p align="center"><kbd>r</kbd> Refresh &emsp; <kbd>s</kbd> Switch &emsp; <kbd>p</kbd> Ping &emsp; <kbd>w</kbd> Warm-up &emsp; <kbd>⌃P</kbd> Palette &emsp; <kbd>q</kbd> Quit</p>
 
 llmswap is a fork of [claude-swap](https://github.com/realiti4/claude-swap) by Onur Cetinkol (MIT). Everything claude-swap does for Claude Code is kept; Codex, Gemini CLI, the unified dashboard and warm-up are new. See [credits](#credits).
 
