@@ -68,8 +68,31 @@ async def test_dashboard_lists_accounts_and_switches_the_highlighted_one(fake_wo
         assert [o.id for o in ol.options if o.id] == ["codex:1", "codex:2"]
         ol.highlighted = 2
         await pilot.press("s")
+        await pilot.pause(0.3)
+        assert Spy.switched == []  # the picker opens first; nothing switches yet
+        await pilot.press("down", "enter")
         await pilot.pause(0.5)
         assert Spy.switched == ["2"]
+
+
+@pytest.mark.asyncio
+async def test_picker_ends_with_add_account_and_escape_changes_nothing(fake_world, monkeypatch):
+    added = []
+    monkeypatch.setattr(tui, "add_account", lambda app, provider: added.append(provider))
+    app = tui.build_app()
+    async with app.run_test(size=(110, 40)) as pilot:
+        await pilot.pause(0.5)
+        app.query_one("#accounts").highlighted = 2
+        await pilot.press("s")
+        await pilot.pause(0.3)
+        await pilot.press("escape")
+        await pilot.pause(0.2)
+        assert Spy.switched == [] and added == []
+        await pilot.press("s")
+        await pilot.pause(0.3)
+        await pilot.press("down", "down", "enter")  # past the two accounts: "+ Add account"
+        await pilot.pause(0.3)
+        assert added == ["codex"] and Spy.switched == []
 
 
 @pytest.mark.asyncio
@@ -140,10 +163,13 @@ def test_menu_bar_model_and_title():
 
     now = time.time()
     rows = [("codex", "Codex", views(), True), ("gemini", "Gemini CLI", [], False)]
-    assert menubar.title_for(rows, now) == "42%"
+    assert menubar.title_for(rows, now) == "◑ 42%"
     items = menubar.menu_model(rows, now)
-    acct = items[1]
+    assert items[1].title.strip().startswith("Use 2")  # the emptier account is recommended, with a Switch button
+    assert items[2].action == ("switch", "codex", "2")
+    acct = items[3]
     assert acct.title.startswith("● 1  a@x.io") and "5h 42%" in acct.title
+    assert "━" in acct.children[0].title and "resets" in acct.children[0].title
     assert [c.action for c in acct.children if c.action] == [("switch", "codex", "1"), ("ping", "codex", "1")]
     assert not acct.children[-2].enabled  # the active account cannot be switched to
     assert menubar.title_for([], now) == "llmswap"
@@ -202,3 +228,13 @@ def test_enable_stays_off_when_the_scheduler_refuses(monkeypatch, capsys):
     assert cli._dispatch(["warm", "enable", "--i-accept-provider-terms"]) == 1
     assert "Warm-up stays off" in capsys.readouterr().err
     assert config.load_warm().enabled is False
+
+
+def test_menu_bar_title_is_the_active_five_hour_percent_and_falls_back_to_the_worst_window():
+    from llmswap import menubar
+
+    now = time.time()
+    weekly_only = AccountView("codex", "1", "a@x.io", active=True, usage=UsageReading((Window("7d", 30.0, now + 9e5, 604800),)))
+    assert menubar.title_for([("codex", "Codex", [weekly_only], True)], now) == "◔ 30%"
+    hot = AccountView("codex", "1", "a@x.io", active=True, usage=UsageReading((Window("5h", 95.0, now + 900, 18000), Window("7d", 10.0, now + 9e5, 604800))))
+    assert menubar.title_for([("codex", "Codex", [hot], True)], now) == "● 95%"

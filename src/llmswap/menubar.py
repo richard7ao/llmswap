@@ -16,9 +16,10 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from llmswap import paths
+from llmswap import paths, render
 from llmswap.model import AccountView
 from llmswap.providers.base import ProviderError
+from llmswap.recommend import recommend
 from llmswap.render import countdown
 
 LABEL = "com.llmswap.menubar"
@@ -33,40 +34,70 @@ class Item:
     enabled: bool = True
 
 
-def title_for(rows: list[tuple[str, str, list[AccountView], bool]], now: float) -> str:
-    """The status-item text: the fullest window of any active account."""
+GLYPHS = "○◔◑◕●"
+BAR_W = 10
+RED_AT = 90.0
+
+
+def title_parts(rows: list[tuple[str, str, list[AccountView], bool]], now: float) -> tuple[str, float | None]:
+    """The status-item text and the percent behind it (None when nothing is known).
+
+    It shows the active account's 5-hour usage, the number people check most.
+    Where an active account has no 5-hour window (a weekly-only plan) its
+    fullest window stands in.
+    """
     worst = None
     for _pid, _name, views, _installed in rows:
         for v in views:
-            if v.active:
+            if not v.active:
+                continue
+            five = v.usage.window("5h")
+            pct = five.effective_pct(now) if five is not None and five.resets_at is not None else None
+            if pct is None:
                 pct = v.usage.worst_pct(now)
-                if pct is not None and (worst is None or pct > worst):
-                    worst = pct
-    return "llmswap" if worst is None else f"{worst:.0f}%"
+            if pct is not None and (worst is None or pct > worst):
+                worst = pct
+    if worst is None:
+        return "llmswap", None
+    glyph = GLYPHS[min(len(GLYPHS) - 1, int((worst + 12.5) // 25))]
+    return f"{glyph} {worst:.0f}%", worst
+
+
+def title_for(rows: list[tuple[str, str, list[AccountView], bool]], now: float) -> str:
+    return title_parts(rows, now)[0]
 
 
 def _summary(v: AccountView, now: float) -> str:
     bits = []
     for w in v.usage.windows:
         pct = w.effective_pct(now)
-        bits.append(f"{w.key} {'?' if pct is None else f'{pct:.0f}%'}")
+        bits.append(f"{w.key} {'idle' if w.resets_at is None else '?' if pct is None else f'{pct:.0f}%'}")
     return "  ".join(bits) or (v.note or "no usage")
 
 
+def _window_line(w, now: float) -> str:
+    pct = w.effective_pct(now)
+    idle = w.resets_at is None
+    figure = "idle" if idle else "?" if pct is None else f"{pct:.0f}%"
+    tail = "" if idle else "  reset" if w.passed(now) else f"  resets {countdown(w.resets_at - now)}"
+    return f"   {w.key:<3} {render.bar_str(None if idle else pct, BAR_W)}  {figure:>4}{tail}"
+
+
 def menu_model(rows: list[tuple[str, str, list[AccountView], bool]], now: float) -> list[Item]:
+    """Per provider: its name, the recommended account with a Switch button, then every account."""
     out: list[Item] = []
     for pid, display, views, installed in rows:
         out.append(Item(display + ("" if installed else " (not installed)"), enabled=False))
         if not views:
             out.append(Item("   no accounts saved", enabled=False))
+        rec = recommend(views, now)
+        if rec:
+            out.append(Item(f"   {rec.text}", enabled=False))
+            if not rec.view.active:
+                out.append(Item(f"   Switch to {rec.view.number} · {rec.view.label}", ("switch", pid, rec.view.number)))
         for v in views:
-            mark = "● " if v.active else "   "
-            sub = [
-                Item("   " + (f"{w.key}: " + (f"{p:.0f}% used" if (p := w.effective_pct(now)) is not None else "?")
-                              + ("" if w.resets_at is None else f", resets in {countdown(w.resets_at - now)}" if not w.passed(now) else ", reset")),
-                     enabled=False)
-                for w in v.usage.windows
-            ]
+            mark = "● " if v.active else "○ "
+            sub = [Item(_window_line(w, now), enabled=False) for w in v.usage.windows]
             if v.note and v.usage.error:
                 sub.append(Item(f"   ! {v.note}", enabled=False))
             sub.append(Item("Switch to this account", ("switch", pid, v.number), enabled=not v.active))
@@ -122,6 +153,16 @@ def uninstall_service() -> None:
     la.plist_path(LABEL).unlink(missing_ok=True)
 
 
+def open_dashboard() -> None:
+    """Open the terminal dashboard in Terminal.app."""
+    import subprocess
+
+    import shlex
+
+    cmd = shlex.join(_program()).replace("\\", "\\\\").replace('"', '\\"')
+    subprocess.run(["osascript", "-e", f'tell application "Terminal" to do script "{cmd}"', "-e", 'tell application "Terminal" to activate'], check=False)
+
+
 # -- the app --------------------------------------------------------------------
 def run_foreground() -> int:
     try:
@@ -162,13 +203,31 @@ def run_foreground() -> int:
 
         def rebuild(self) -> None:
             now = time.time()
-            self.title = title_for(self.rows, now)
+            self.title, pct = title_parts(self.rows, now)
+            self._tint_title(pct)
             self.menu.clear()
             for item in menu_model(self.rows, now):
                 self.menu.add(self._menu_item(item))
             self.menu.add(rumps.separator)
+            from llmswap import config
+
+            warm = rumps.MenuItem("Warm-up: " + ("on" if config.load_warm().enabled else "off"))
+            warm.set_callback(None)
+            self.menu.add(warm)
+            self.menu.add(rumps.MenuItem("Open dashboard", callback=lambda _s: open_dashboard()))
             self.menu.add(rumps.MenuItem("Refresh now", callback=lambda _s: self.refresh()))
             self.menu.add(rumps.MenuItem("Quit", callback=lambda _s: rumps.quit_application()))
+
+        def _tint_title(self, pct: float | None) -> None:
+            """Red text at 90% and above; the default colour otherwise. Cosmetic, so never fatal."""
+            try:
+                button = self._nsapp.nsstatusitem.button()
+                if button is None:
+                    return
+                attrs = {AppKit.NSForegroundColorAttributeName: AppKit.NSColor.systemRedColor()} if pct is not None and pct >= RED_AT else {}
+                button.setAttributedTitle_(AppKit.NSAttributedString.alloc().initWithString_attributes_(self.title, attrs))
+            except Exception:
+                pass
 
         def _menu_item(self, item: Item):
             mi = rumps.MenuItem(item.title, callback=self._callback(item) if item.action else None)

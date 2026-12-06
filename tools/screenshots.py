@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import re
 import time
 from pathlib import Path
 
@@ -46,7 +47,24 @@ def demo_rows():
     return [("claude", "Claude Code", claude, True), ("codex", "Codex", codex, True), ("gemini", "Gemini CLI", gemini, True)]
 
 
+def framed(svg: str, pad: int = 56) -> str:
+    """The terminal window on a neutral background with a soft shadow, as the README hero."""
+    m = re.search(r'<svg [^>]*viewBox="0 0 ([\d.]+) ([\d.]+)"[^>]*>', svg)
+    w, h = float(m.group(1)), float(m.group(2))
+    inner = svg.replace(m.group(0), f'<svg x="{pad}" y="{pad}" width="{w}" height="{h}" viewBox="0 0 {w} {h}" xmlns="http://www.w3.org/2000/svg">', 1)
+    return (
+        f'<svg viewBox="0 0 {w + 2 * pad} {h + 2 * pad}" xmlns="http://www.w3.org/2000/svg">'
+        '<defs><filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">'
+        '<feDropShadow dx="0" dy="14" stdDeviation="14" flood-color="#000" flood-opacity="0.22"/></filter></defs>'
+        f'<rect width="100%" height="100%" rx="16" fill="#f4f4f5"/>'
+        f'<rect x="{pad}" y="{pad}" width="{w}" height="{h}" rx="10" fill="#2a2a2a" filter="url(#shadow)"/>{inner}</svg>'
+    )
+
+
 def list_svg():
+    from claude_swap import printer
+
+    printer.colors_enabled = lambda: True
     rows = demo_rows()
     groups = [(d, v, i) for _p, d, v, i in rows]
     console = Console(record=True, width=92, file=io.StringIO(), force_terminal=True, color_system="truecolor")
@@ -54,7 +72,7 @@ def list_svg():
 
     text = render.render_rich(groups)
     console.print(__import__("rich.text", fromlist=["Text"]).Text.from_ansi(text))
-    (OUT / "list.svg").write_text(console.export_svg(title="llmswap list"))
+    (OUT / "list.svg").write_text(framed(console.export_svg(title="llmswap list")))
 
 
 async def dashboard_svg():
@@ -63,11 +81,14 @@ async def dashboard_svg():
     from llmswap import config
 
     app = tui.build_app()
-    async with app.run_test(size=(96, 44)) as pilot:
+    async with app.run_test(size=(96, 37)) as pilot:
         await pilot.pause(0.6)
         app.query_one("#accounts").highlighted = 1
         await pilot.pause(0.2)
-        (OUT / "dashboard.svg").write_text(app.export_screenshot(title="llmswap"))
+        (OUT / "dashboard.svg").write_text(framed(app.export_screenshot(title="llmswap")))
+        await pilot.press("s")
+        await pilot.pause(0.3)
+        (OUT / "switch.svg").write_text(framed(app.export_screenshot(title="llmswap")))
 
 
 if __name__ == "__main__":

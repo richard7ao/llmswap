@@ -1,7 +1,9 @@
 """The unified dashboard: every provider's accounts and usage in one screen.
 
-Keys: r refresh usage, s switch the default login to the highlighted account,
-p ping (warm) it now, w add or remove it from the warm-up list, q quit.
+Keys: r refresh usage, s open the account picker for the highlighted provider
+(arrows and enter switch the default login; "+ Add account" runs its login),
+p ping (warm) the highlighted account now, w add or remove it from the warm-up
+list, q quit.
 Blocking work (usage reads, switches, pings) runs in thread workers; the UI
 loop only paints. Textual is imported inside ``run`` so the plain CLI never
 pays for it.
@@ -32,29 +34,101 @@ def collect(refresh: bool) -> list[tuple[str, str, list[AccountView], bool]]:
     return rows
 
 
+def tight(text):
+    text.rstrip()
+    return text
+
+
+def add_account(app, provider: str) -> None:
+    """Run ``llmswap <provider> login`` in the terminal the dashboard sits on, then reload."""
+    import subprocess
+    import sys
+
+    with app.suspend():
+        subprocess.run([sys.executable, "-m", "llmswap", provider, "login"], check=False)
+    app.say(f"{provider}: login finished")
+    app.load(refresh=False)
+
+
 def build_app():
     from rich.text import Text
     from textual import work
     from textual.app import App, ComposeResult
-    from textual.widgets import Footer, Header, OptionList, Static
+    from textual.widgets import Footer, OptionList, Static
     from textual.widgets.option_list import Option
 
+    from textual.binding import Binding
+    from textual.screen import ModalScreen
+
     from llmswap import config, render
-    from claude_swap.usage_bars import Palette
+
+    class Picker(ModalScreen):
+        """Google-style account list for one provider; dismisses with ("switch", number) or ("add", None)."""
+
+        BINDINGS = [Binding("escape", "cancel", "Cancel"), Binding("q", "cancel", "Cancel", show=False)]
+        CSS = """
+        Picker { align: center middle; background: #141414 70%; }
+        #picker { width: 72; height: auto; max-height: 24; border: round #3a3a3a; background: #141414; padding: 0 1; }
+        #picker-title { height: 1; color: #8a8a8a; }
+        #choices { height: auto; max-height: 18; background: #141414; border: none; }
+        #choices > .option-list--option-highlighted { background: #262626; }
+        """
+
+        def __init__(self, display: str, views: list[AccountView]) -> None:
+            super().__init__()
+            self.display_name, self.views = display, views
+
+        def compose(self) -> ComposeResult:
+            from textual.containers import Vertical
+
+            with Vertical(id="picker"):
+                yield Static(f"Switch {self.display_name} to", id="picker-title")
+                yield OptionList(id="choices")
+
+        def on_mount(self) -> None:
+            ol = self.query_one("#choices", OptionList)
+            now = time.time()
+            for v in self.views:
+                row = Text()
+                row.append("●" if v.active else "○", style=render.ACCENT if v.active else "dim")
+                row.append(f" {v.number}  ")
+                row.append(v.label, style="bold" if v.active else "")
+                if v.alias and v.email:
+                    row.append(f"  {v.email}", style="dim")
+                if v.plan:
+                    row.append(f"  {v.plan}", style="dim")
+                for w in v.usage.windows[:2]:
+                    pct = w.effective_pct(now)
+                    figure = "idle" if w.resets_at is None else "?" if pct is None else f"{pct:.0f}%"
+                    row.append(f"   {w.key} {figure}", style="dim" if w.resets_at is None else render.usage_style(pct) or "dim")
+                ol.add_option(Option(row, id=v.number))
+            ol.add_option(Option(Text("+ Add account", style=render.ACCENT), id="+add"))
+            ol.highlighted = next((i for i, v in enumerate(self.views) if v.active), 0)
+            ol.focus()
+
+        def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+            event.stop()
+            self.dismiss(("add", None) if event.option.id == "+add" else ("switch", event.option.id))
+
+        def action_cancel(self) -> None:
+            self.dismiss(None)
 
     class LlmswapApp(App):
         TITLE = "llmswap"
         CSS = """
         Screen { background: #141414; }
         #status { height: 1; padding: 0 1; color: #8a8a8a; }
-        OptionList { background: #141414; border: none; }
-        OptionList > .option-list--option-highlighted { background: #262626; }
+        #accounts { background: #141414; border: none; height: 1fr; }
+        #accounts > .option-list--option-highlighted { background: #262626; }
+        Footer { background: #141414; }
+        Footer FooterKey { background: #141414; color: #8a8a8a; }
+        Footer FooterKey .footer-key--key { background: #141414; color: cyan; text-style: bold; }
         """
         BINDINGS = [
             ("r", "refresh", "Refresh"),
             ("s", "switch", "Switch"),
-            ("p", "ping", "Ping now"),
-            ("w", "warm", "Warm-up on/off"),
+            ("p", "ping", "Ping"),
+            ("w", "warm", "Warm-up"),
             ("q", "quit", "Quit"),
         ]
 
@@ -64,7 +138,6 @@ def build_app():
             self.by_option: dict[str, AccountView] = {}
 
         def compose(self) -> ComposeResult:
-            yield Header()
             yield OptionList(id="accounts")
             yield Static("loading...", id="status")
             yield Footer()
@@ -89,22 +162,17 @@ def build_app():
             ol.clear_options()
             self.by_option.clear()
             now = time.time()
-            pal = Palette.DARK
             warm = config.load_warm()
             for pid, display, views, installed in rows:
-                head = Text(display, style=f"bold {pal.accent}")
-                if not installed:
-                    head.append("  (not installed)", style=pal.muted)
-                ol.add_option(Option(head, disabled=True))
+                ol.add_option(Option(tight(render.provider_head(display, installed, views, now)), disabled=True))
                 if not views:
-                    ol.add_option(Option(Text("  no accounts saved", style=pal.muted), disabled=True))
+                    ol.add_option(Option(Text("  no accounts saved", style="dim"), disabled=True))
                 for v in views:
-                    text = render.account_text(v, now, 24, pal)
-                    if f"{v.provider}:{v.number}" in warm.accounts and warm.accounts[f"{v.provider}:{v.number}"].enabled:
-                        text.append("          warm-up: on\n", style=pal.info)
                     opt_id = f"{v.provider}:{v.number}"
+                    on = opt_id in warm.accounts and warm.accounts[opt_id].enabled
                     self.by_option[opt_id] = v
-                    ol.add_option(Option(text, id=opt_id))
+                    ol.add_option(Option(tight(Text("\n").append_text(render.account_text(v, now, warm=on))), id=opt_id))
+                ol.add_option(Option(Text(""), disabled=True))
             if keep is not None and keep < ol.option_count:
                 ol.highlighted = keep
             self.say(("updated " if refreshed else "cached ") + time.strftime("%H:%M:%S") + "   ·   warm-up " + ("on" if warm.enabled else "off"))
@@ -135,14 +203,26 @@ def build_app():
             v = self.selected()
             if v is None:
                 return
-            if "switch" not in registry.get(v.provider).capabilities:
+            p = registry.get(v.provider)
+            if "switch" not in p.capabilities:
                 self.say(f"{v.provider} cannot switch the default login; use `llmswap run {v.ref}`")
                 return
-            self.say(f"switching to {v.label}...")
+            views = next((vs for pid, _d, vs, _i in self.rows if pid == v.provider), [v])
+            self.push_screen(Picker(p.display, views), lambda choice: self.picked(v.provider, choice))
+
+        def picked(self, provider: str, choice) -> None:
+            if not choice:
+                return
+            kind, number = choice
+            if kind == "add":
+                add_account(self, provider)
+                return
+            p = registry.get(provider)
+            self.say(f"switching to {provider} {number}...")
 
             def go() -> str:
-                registry.get(v.provider).switch(v.number)
-                return f"now using {v.label}" + (" (restart Codex sessions)" if v.provider == "codex" else "")
+                p.switch(number)
+                return f"now using {provider}:{number}" + (" (restart Codex sessions)" if provider == "codex" else "")
 
             self.do("switch", go)
 

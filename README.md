@@ -5,17 +5,19 @@
 
 **One account switcher for every coding-agent CLI.** Save several logins for Claude Code, Codex and Gemini CLI, switch without logging out, see every account's 5-hour and weekly usage in one dashboard, rotate before a limit hits, and start each account's 5-hour window early with scheduled warm-up pings.
 
+```bash
+uv tool install llmswap-cli          # or: pipx install llmswap-cli
+```
+
 <p align="center">
-  <img src="docs/img/dashboard.svg" alt="The llmswap dashboard: Claude Code, Codex and Gemini CLI accounts with usage bars and reset countdowns" width="760">
+  <img src="docs/img/dashboard.svg" alt="The llmswap dashboard in a terminal window: Claude Code, Codex and Gemini CLI accounts with usage bars, reset times and a line naming the account with the most room" width="820">
 </p>
+
+<p align="center"><kbd>r</kbd> Refresh &nbsp;·&nbsp; <kbd>s</kbd> Switch &nbsp;·&nbsp; <kbd>p</kbd> Ping &nbsp;·&nbsp; <kbd>w</kbd> Warm-up &nbsp;·&nbsp; <kbd>⌃P</kbd> Palette &nbsp;·&nbsp; <kbd>q</kbd> Quit</p>
 
 llmswap is a fork of [claude-swap](https://github.com/realiti4/claude-swap) by Onur Cetinkol (MIT). Everything claude-swap does for Claude Code is kept; Codex, Gemini CLI, the unified dashboard and warm-up are new. See [credits](#credits).
 
 ## Install
-
-```bash
-uv tool install llmswap-cli          # or: pipx install llmswap-cli
-```
 
 The command is `llmswap`. (The name `llmswap` on PyPI belongs to an unrelated project, so the package is `llmswap-cli`.) Python 3.12+.
 
@@ -32,13 +34,16 @@ llmswap run codex:1 -- exec "fix the tests"   # run as account 1 in this termina
 llmswap                      # the dashboard
 ```
 
-`llmswap list` on a terminal draws a bar per window:
+Each provider gets one line naming the account with the most room. In the dashboard, `s` opens a list of that provider's accounts: arrows and <kbd>↵</kbd> switch, the last row adds one. `llmswap list` draws the same rows on a terminal:
 
 <p align="center">
-  <img src="docs/img/list.svg" alt="llmswap list: bars for the 5-hour and 7-day windows of each account" width="720">
+  <img src="docs/img/list.svg" alt="llmswap list: a bar for the 5-hour and 7-day window of each account, with the percentage and reset time in fixed columns" width="760">
 </p>
 
-## What it does
+Bars stay neutral until 70%, turn yellow from 70% and red from 90%.
+
+<details>
+<summary><b>What each provider supports</b></summary>
 
 | | Claude Code | Codex | Gemini CLI |
 |---|---|---|---|
@@ -51,6 +56,8 @@ llmswap                      # the dashboard
 ¹ Gemini CLI keeps its one default login in the system keychain, which llmswap does not touch. Each Gemini account lives in its own private home and runs with `llmswap run gemini:<n>`.
 ² Gemini reports quota per model per day inside the CLI. llmswap does not read it yet.
 ³ Gemini has no 5-hour window to start.
+
+</details>
 
 Per-provider commands (`llmswap <provider> ...`): `add`, `login`, `switch`, `run`, `remove`, `alias`, `enable`/`disable` (hold an account out of rotation), `usage`. `llmswap claude ...` is claude-swap's complete command set, documented in [docs/claude-code.md](docs/claude-code.md). Provider details and the evidence behind each are in [docs/providers.md](docs/providers.md).
 
@@ -93,7 +100,7 @@ uv tool install 'llmswap-cli[menubar]'
 llmswap menubar              # runs under launchd, starts at login
 ```
 
-Shows the fullest active window in the menu bar, every account's usage in the menu, and switches or pings with a click. `llmswap menubar --uninstall` removes it.
+Shows the active account's 5-hour usage in the menu bar (`◔ 42%`, red from 90%). The menu names the account with the most room with a Switch button, then lists every account with its bars; it also switches, pings and opens the dashboard with a click. `llmswap menubar --uninstall` removes it.
 
 ## Compared with the others
 
