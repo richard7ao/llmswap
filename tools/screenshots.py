@@ -81,7 +81,7 @@ async def dashboard_svg():
     from llmswap import config
 
     app = tui.build_app()
-    async with app.run_test(size=(96, 37)) as pilot:
+    async with app.run_test(size=(96, 33)) as pilot:
         await pilot.pause(0.6)
         app.query_one("#accounts").highlighted = 1
         await pilot.pause(0.2)

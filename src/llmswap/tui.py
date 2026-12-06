@@ -119,7 +119,7 @@ def build_app():
         Screen { background: #141414; }
         #status { height: 1; padding: 0 1; color: #8a8a8a; }
         #accounts { background: #141414; border: none; height: 1fr; }
-        #accounts > .option-list--option-highlighted { background: #262626; }
+        #accounts > .option-list--option-highlighted { background: #262626; text-style: none; }
         Footer { background: #141414; }
         Footer FooterKey { background: #141414; color: #8a8a8a; }
         Footer FooterKey .footer-key--key { background: #141414; color: cyan; text-style: bold; }

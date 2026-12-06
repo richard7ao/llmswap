@@ -32,10 +32,13 @@ class Item:
     action: tuple[str, str, str] | None = None  # ("switch" | "ping", provider, number)
     children: list["Item"] = field(default_factory=list)
     enabled: bool = True
+    mono: bool = False  # a bar row: drawn in a monospaced font so the columns line up
+    accent: bool = False  # the recommendation line: drawn in the accent colour
+    pct: float | None = None  # usage behind a bar row, for its colour
 
 
 GLYPHS = "○◔◑◕●"
-BAR_W = 10
+BAR_W = 12
 RED_AT = 90.0
 
 
@@ -67,24 +70,17 @@ def title_for(rows: list[tuple[str, str, list[AccountView], bool]], now: float) 
     return title_parts(rows, now)[0]
 
 
-def _summary(v: AccountView, now: float) -> str:
-    bits = []
-    for w in v.usage.windows:
-        pct = w.effective_pct(now)
-        bits.append(f"{w.key} {'idle' if w.resets_at is None else '?' if pct is None else f'{pct:.0f}%'}")
-    return "  ".join(bits) or (v.note or "no usage")
-
-
-def _window_line(w, now: float) -> str:
+def _window_item(w, now: float) -> Item:
+    """``5h  ━━━━━━━───────   63%  resets 1h 41m``: the dashboard's row, in the menu's bar width."""
     pct = w.effective_pct(now)
     idle = w.resets_at is None
     figure = "idle" if idle else "?" if pct is None else f"{pct:.0f}%"
     tail = "" if idle else "  reset" if w.passed(now) else f"  resets {countdown(w.resets_at - now)}"
-    return f"   {w.key:<3} {render.bar_str(None if idle else pct, BAR_W)}  {figure:>4}{tail}"
+    return Item(f"      {w.key:<3} {render.bar_str(None if idle else pct, BAR_W)} {figure:>4}{tail}", enabled=False, mono=True, pct=None if idle else pct)
 
 
 def menu_model(rows: list[tuple[str, str, list[AccountView], bool]], now: float) -> list[Item]:
-    """Per provider: its name, the recommended account with a Switch button, then every account."""
+    """Per provider: its name, the recommended account with a Switch button, then every account with its bars."""
     out: list[Item] = []
     for pid, display, views, installed in rows:
         out.append(Item(display + ("" if installed else " (not installed)"), enabled=False))
@@ -92,17 +88,22 @@ def menu_model(rows: list[tuple[str, str, list[AccountView], bool]], now: float)
             out.append(Item("   no accounts saved", enabled=False))
         rec = recommend(views, now)
         if rec:
-            out.append(Item(f"   {rec.text}", enabled=False))
+            out.append(Item(f"   {rec.text}", enabled=False, accent=True))
             if not rec.view.active:
                 out.append(Item(f"   Switch to {rec.view.number} · {rec.view.label}", ("switch", pid, rec.view.number)))
         for v in views:
-            mark = "● " if v.active else "○ "
-            sub = [Item(_window_line(w, now), enabled=False) for w in v.usage.windows]
+            mark = "●" if v.active else "○"
+            plan = f"  {v.plan}" if v.plan else ""
+            sub = [
+                Item("Switch to this account", ("switch", pid, v.number), enabled=not v.active),
+                Item("Ping now (start 5h window)", ("ping", pid, v.number)),
+            ]
+            out.append(Item(f"   {mark} {v.number}  {v.label}{plan}", children=sub))
+            out.extend(_window_item(w, now) for w in v.usage.windows)
             if v.note and v.usage.error:
-                sub.append(Item(f"   ! {v.note}", enabled=False))
-            sub.append(Item("Switch to this account", ("switch", pid, v.number), enabled=not v.active))
-            sub.append(Item("Ping now (start 5h window)", ("ping", pid, v.number)))
-            out.append(Item(f"{mark}{v.number}  {v.label}   {_summary(v, now)}", children=sub))
+                out.append(Item(f"      ! {v.note}", enabled=False))
+            elif not v.usage.windows:
+                out.append(Item("      " + (v.note or "no usage reported"), enabled=False))
     return out
 
 
@@ -229,8 +230,49 @@ def run_foreground() -> int:
             except Exception:
                 pass
 
+        def _label_view(self, text: str, *, bar: bool = False, pct: float | None = None, accent: bool = False):
+            """A read-only row drawn as a view, so it keeps full colour (a disabled item is greyed).
+
+            A bar row is monospaced with a neutral fill, yellow from 70% and red from 90%.
+            Cosmetic, so a failure leaves the plain disabled item.
+            """
+            try:
+                colors = AppKit.NSColor
+                if bar:
+                    font = AppKit.NSFont.monospacedSystemFontOfSize_weight_(12, AppKit.NSFontWeightRegular)
+                else:
+                    font = AppKit.NSFont.menuFontOfSize_(0)
+                out = AppKit.NSMutableAttributedString.alloc().initWithString_(text)
+                cyan = getattr(colors, "systemCyanColor", colors.systemTealColor)()
+                base = cyan if accent else colors.secondaryLabelColor()
+                out.addAttributes_range_({AppKit.NSFontAttributeName: font, AppKit.NSForegroundColorAttributeName: base}, (0, len(text)))
+                if bar:
+                    start = text.index(render.FILL) if render.FILL in text else text.index(render.TRACK)
+                    fill = text.count(render.FILL)
+                    use = (colors.systemRedColor() if pct is not None and pct >= RED_AT
+                           else colors.systemYellowColor() if pct is not None and pct >= 70.0 else colors.labelColor())
+                    if fill:
+                        out.addAttribute_value_range_(AppKit.NSForegroundColorAttributeName, use, (start, fill))
+                    rest = start + BAR_W
+                    out.addAttribute_value_range_(AppKit.NSForegroundColorAttributeName, colors.tertiaryLabelColor(), (start + fill, BAR_W - fill))
+                    if pct is not None and pct >= 70.0:
+                        out.addAttribute_value_range_(AppKit.NSForegroundColorAttributeName, use, (rest + 1, 4))
+                field = AppKit.NSTextField.labelWithAttributedString_(out)
+                field.sizeToFit()
+                size = field.frame().size
+                holder = AppKit.NSView.alloc().initWithFrame_(((0, 0), (size.width + (60 if bar else 45), size.height + 6)))
+                field.setFrameOrigin_((40 if bar else 25, 3))
+                holder.addSubview_(field)
+                return holder
+            except Exception:
+                return None
+
         def _menu_item(self, item: Item):
             mi = rumps.MenuItem(item.title, callback=self._callback(item) if item.action else None)
+            if (item.mono or item.accent) and not item.action:
+                view = self._label_view(item.title.strip(), bar=item.mono, pct=item.pct, accent=item.accent)
+                if view is not None:
+                    mi._menuitem.setView_(view)
             if not item.enabled:
                 mi.set_callback(None)
             for child in item.children:

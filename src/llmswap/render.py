@@ -149,6 +149,8 @@ def account_text(v: AccountView, now: float, bar_w: int = BAR_W, warm: bool = Fa
         out.append("\n")
     if v.note and (v.usage.error or not v.usage.windows):
         out.append(f"       {'! ' if v.usage.error else ''}{v.note}\n", style="yellow" if v.usage.error else "dim")
+    elif not v.usage.windows:
+        out.append("       no usage reported\n", style="dim")
     return out
 
 

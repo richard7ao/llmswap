@@ -168,10 +168,13 @@ def test_menu_bar_model_and_title():
     assert items[1].title.strip().startswith("Use 2")  # the emptier account is recommended, with a Switch button
     assert items[2].action == ("switch", "codex", "2")
     acct = items[3]
-    assert acct.title.startswith("● 1  a@x.io") and "5h 42%" in acct.title
-    assert "━" in acct.children[0].title and "resets" in acct.children[0].title
+    assert "● 1  a@x.io" in acct.title
+    bars = items[4:6]  # the account's two windows sit under it, as in the dashboard
+    assert all(b.mono and not b.enabled and "━" in b.title and "resets" in b.title for b in bars)
+    assert bars[0].title.strip().startswith("5h") and bars[0].pct == 42.0
+    assert len(bars[0].title) == len(bars[1].title) or bars[0].title.index("%") == bars[1].title.index("%")  # fixed columns
     assert [c.action for c in acct.children if c.action] == [("switch", "codex", "1"), ("ping", "codex", "1")]
-    assert not acct.children[-2].enabled  # the active account cannot be switched to
+    assert not acct.children[0].enabled  # the active account cannot be switched to
     assert menubar.title_for([], now) == "llmswap"
 
 
