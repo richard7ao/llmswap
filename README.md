@@ -3,14 +3,14 @@
 
 # llmswap
 
-**One account switcher for every coding-agent CLI.** Save several logins for Claude Code, Codex and Gemini CLI, switch without logging out, see every account's 5-hour and weekly usage in one dashboard, rotate before a limit hits, and start each account's 5-hour window early with scheduled warm-up pings.
+**Switch Claude Code and Codex accounts without logging out.** [llmswap](https://github.com/richard7ao/llmswap) shows 5-hour and weekly usage in one dashboard. It can rotate accounts before a limit and schedule opt-in warm-up pings. You can also run separate Gemini CLI sessions without changing your default Google login.
 
 ```bash
 uv tool install llmswap-cli          # or: pipx install llmswap-cli
 ```
 
 <p align="center">
-  <img src="docs/img/dashboard.svg" alt="The llmswap dashboard in a terminal window: Claude Code, Codex and Gemini CLI accounts with usage bars, reset times and a line naming the account with the most room" width="820">
+  <img src="https://raw.githubusercontent.com/richard7ao/llmswap/main/docs/img/dashboard.svg" alt="The llmswap dashboard in a terminal window: Claude Code, Codex and Gemini CLI accounts with usage bars, reset times and a line naming the account with the most room" width="820">
 </p>
 
 <p align="center"><kbd>r</kbd> Refresh &emsp; <kbd>s</kbd> Switch &emsp; <kbd>p</kbd> Ping &emsp; <kbd>w</kbd> Warm-up &emsp; <kbd>⌃P</kbd> Palette &emsp; <kbd>q</kbd> Quit</p>
@@ -26,18 +26,20 @@ llmswap ships claude-swap's `claude_swap` package inside it. Install it in its o
 ## Quick start
 
 ```bash
-llmswap add                  # save the login every installed CLI is signed in with now
+llmswap add                  # save current Claude Code and Codex logins
 llmswap codex login          # sign in to a second Codex account without touching the first
-llmswap list -r              # every account, every window, read live
+llmswap list -r              # list accounts and refresh Claude Code and Codex usage
 llmswap switch codex:2       # make Codex account 2 the default login
 llmswap run codex:1 -- exec "fix the tests"   # run as account 1 in this terminal only
 llmswap                      # the dashboard
 ```
 
-Each provider gets one line naming the account with the most room. In the dashboard, `s` opens a list of that provider's accounts: arrows and <kbd>↵</kbd> switch, the last row adds one. `llmswap list` draws the same rows on a terminal:
+For Gemini CLI, use `llmswap gemini login`, then `llmswap run gemini:1`. `add` cannot copy the default Gemini login.
+
+When at least two eligible accounts have usage readings for a provider, llmswap names the one with the most room. In the dashboard, `s` opens a list of that provider's accounts: arrows and <kbd>↵</kbd> switch, the last row adds one. `llmswap list` draws the same rows on a terminal:
 
 <p align="center">
-  <img src="docs/img/list.svg" alt="llmswap list: a bar for the 5-hour and 7-day window of each account, with the percentage and reset time in fixed columns" width="760">
+  <img src="https://raw.githubusercontent.com/richard7ao/llmswap/main/docs/img/list.svg" alt="llmswap list: a bar for the 5-hour and 7-day window of each account, with the percentage and reset time in fixed columns" width="760">
 </p>
 
 Bars stay neutral until 70%, turn yellow from 70% and red from 90%.
@@ -59,9 +61,9 @@ Bars stay neutral until 70%, turn yellow from 70% and red from 90%.
 
 </details>
 
-Per-provider commands (`llmswap <provider> ...`): `add`, `login`, `switch`, `run`, `remove`, `alias`, `enable`/`disable` (hold an account out of rotation), `usage`. `llmswap claude ...` is claude-swap's complete command set, documented in [docs/claude-code.md](docs/claude-code.md). Provider details and the evidence behind each are in [docs/providers.md](docs/providers.md).
+Per-provider commands (`llmswap <provider> ...`): `add`, `login`, `switch`, `run`, `remove`, `alias`, `enable`/`disable` (hold an account out of rotation), `usage`. `llmswap claude ...` is claude-swap's complete command set, documented in [docs/claude-code.md](https://github.com/richard7ao/llmswap/blob/main/docs/claude-code.md). Provider details and the evidence behind each are in [docs/providers.md](https://github.com/richard7ao/llmswap/blob/main/docs/providers.md).
 
-`llmswap list --json` is a stable contract: fields are added, never renamed or removed ([docs/json-output.md](docs/json-output.md#llmswap-list---json-all-providers)).
+`llmswap list --json` is a stable contract: fields are added, never renamed or removed ([docs/json-output.md](https://github.com/richard7ao/llmswap/blob/main/docs/json-output.md#llmswap-list---json-all-providers)).
 
 ## Rotate before a limit
 
@@ -71,7 +73,7 @@ llmswap auto --once        # one pass, for cron
 llmswap codex disable 3   # keep an account out of rotation
 ```
 
-Claude Code uses claude-swap's engine with its cooldowns, per-account thresholds and tiers ([docs/auto-switch.md](docs/auto-switch.md)). Other providers move to the account with the most headroom once the active one reaches the threshold, skipping disabled and API-key accounts, with a five-minute cooldown. Running Codex sessions need a restart to use the new login.
+Claude Code uses claude-swap's engine with its cooldowns, per-account thresholds and tiers ([docs/auto-switch.md](https://github.com/richard7ao/llmswap/blob/main/docs/auto-switch.md)). Codex moves to the account with the most headroom once the active one reaches the threshold, skipping disabled and API-key accounts, with a five-minute cooldown. Running Codex sessions need a restart to use the new login.
 
 ## Warm-up pings
 
@@ -84,7 +86,7 @@ llmswap warm enable                   # installs the schedule
 llmswap warm status                   # what is due and when
 ```
 
-It is **opt-in and off by default**, and `llmswap warm enable` makes you confirm you have read the terms below before it installs anything. `enable` installs a job in your platform's own scheduler (launchd on macOS, a systemd user timer or cron on Linux, Task Scheduler on Windows) that runs `llmswap warm tick` every five minutes. Most ticks do nothing: a tick pings an account only when its 5-hour window is cold, it is outside quiet hours, and it has not just been pinged. A failing account is retried with growing delay. `llmswap warm disable` removes the job. Details: [docs/warm-up.md](docs/warm-up.md).
+It is **opt-in and off by default**, and `llmswap warm enable` makes you confirm you have read the terms below before it installs anything. `enable` installs a job in your platform's own scheduler (launchd on macOS, a systemd user timer or cron on Linux, Task Scheduler on Windows) that runs `llmswap warm tick` every five minutes. Most ticks do nothing: a tick pings an account only when its 5-hour window is cold, it is outside quiet hours, and it has not just been pinged. A failing account is retried with growing delay. `llmswap warm disable` removes the job. Details: [docs/warm-up.md](https://github.com/richard7ao/llmswap/blob/main/docs/warm-up.md).
 
 **Read your provider's terms first.** Warm-up sends real requests with your own logins through the official CLIs, on a schedule, unattended, and spends a little of your quota.
 
@@ -123,14 +125,14 @@ What each project's own README says it does (checked 5 Dec 2026). Where another 
 | Scheduled warm-up | yes, native scheduler | – | manual `anchor` | during auto-switch | yes (app) | – | yes, Claude only | – |
 | Form | CLI | CLI | CLI | CLI | desktop app | VS Code | CLI | CLI |
 
-llmswap's differences: one provider interface (a new CLI is one module), warm-up that follows each account's own reset time and runs from the platform scheduler, and a single command over Claude Code, Codex and Gemini CLI. Research notes and what was borrowed from each: [docs/feature-map.md](docs/feature-map.md).
+llmswap's differences: one provider interface (a new CLI is one module), warm-up that follows each account's own reset time and runs from the platform scheduler, and a single command over Claude Code, Codex and Gemini CLI. Research notes and what was borrowed from each: [docs/feature-map.md](https://github.com/richard7ao/llmswap/blob/main/docs/feature-map.md).
 
 ## Status and known limits
 
 - Claude Code support is the inherited claude-swap engine, unchanged.
 - Codex and the warm-up pings were built from Codex CLI 0.174.0's source and checked with fixtures and a fake `codex` binary in a temporary home. They have **not yet been run against a live Codex or Claude account**. In particular, the rule "0% used with a full window away means the window is cold" is documented by other tools but not yet confirmed here on a real account. Report what you see.
 - Gemini CLI: private homes and `llmswap run gemini:<n>` only. Usage is not read and there is no default-login switch, because Gemini keeps its login in the OS keychain or an encrypted file.
-- Copilot CLI, opencode, Cursor CLI and Grok CLI are left out for now; [docs/providers.md](docs/providers.md) says why for each.
+- Copilot CLI, opencode, Cursor CLI and Grok CLI are left out for now; [docs/providers.md](https://github.com/richard7ao/llmswap/blob/main/docs/providers.md) says why for each.
 
 ## Safety
 
@@ -141,16 +143,16 @@ llmswap's differences: one provider interface (a new CLI is one module), warm-up
 
 ## Data locations
 
-llmswap keeps its own data in `~/.llmswap/` (macOS, Windows) or `${XDG_DATA_HOME:-~/.local/share}/llmswap/` (Linux); set `LLMSWAP_HOME` to move it. Claude Code accounts stay where claude-swap keeps them ([docs/claude-code.md](docs/claude-code.md#data-locations)).
+llmswap keeps its own data in `~/.llmswap/` (macOS, Windows) or `${XDG_DATA_HOME:-~/.local/share}/llmswap/` (Linux); set `LLMSWAP_HOME` to move it. Claude Code accounts stay where claude-swap keeps them ([docs/claude-code.md](https://github.com/richard7ao/llmswap/blob/main/docs/claude-code.md#data-locations)).
 
 ## Credits
 
-- [claude-swap](https://github.com/realiti4/claude-swap) by Onur Cetinkol: the Claude Code engine, TUI, menu bar, usage store and auto-switch this project is built on. MIT; the original copyright is kept in [LICENSE](LICENSE).
-- Patterns studied in [codex-swap](https://github.com/aneym/codex-swap), [ccswap](https://github.com/errhythm/ccswap), [Codex Switcher](https://github.com/Lampese/codex-switcher), [cwarm](https://github.com/wonderbyte/cwarm), [aisw](https://github.com/burakdede/aisw) and [CodexBar](https://github.com/steipete/CodexBar); see [docs/feature-map.md](docs/feature-map.md).
+- [claude-swap](https://github.com/realiti4/claude-swap) by Onur Cetinkol: the Claude Code engine, TUI, menu bar, usage store and auto-switch this project is built on. MIT; the original copyright is kept in [LICENSE](https://github.com/richard7ao/llmswap/blob/main/LICENSE).
+- Patterns studied in [codex-swap](https://github.com/aneym/codex-swap), [ccswap](https://github.com/errhythm/ccswap), [Codex Switcher](https://github.com/Lampese/codex-switcher), [cwarm](https://github.com/wonderbyte/cwarm), [aisw](https://github.com/burakdede/aisw) and [CodexBar](https://github.com/steipete/CodexBar); see [docs/feature-map.md](https://github.com/richard7ao/llmswap/blob/main/docs/feature-map.md).
 - Claude, Codex and Gemini are products of Anthropic, OpenAI and Google. llmswap is not affiliated with them.
 
 ## License
 
-MIT. Copyright (c) 2026 Richard Lao and Onur Cetinkol. See [LICENSE](LICENSE).
+MIT. Copyright (c) 2026 Richard Lao and Onur Cetinkol. See [LICENSE](https://github.com/richard7ao/llmswap/blob/main/LICENSE).
 
-Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+Contributing: [CONTRIBUTING.md](https://github.com/richard7ao/llmswap/blob/main/CONTRIBUTING.md) and [AGENTS.md](https://github.com/richard7ao/llmswap/blob/main/AGENTS.md).
