@@ -2,10 +2,6 @@
 
 How the scheduled pings decide, and what runs on your machine. The commands are in the [README](../README.md#warm-up-pings).
 
-## Terms
-
-`llmswap warm enable` prints the provider-terms notice (Anthropic's clause on automated access, OpenAI's on programmatic extraction) and asks you to type `yes`, or pass `--i-accept-provider-terms`, once. `warm add --all` never includes Claude accounts. The wording is in the [README](../README.md#warm-up-pings).
-
 ## The rule
 
 A 5-hour window starts at an account's first request and resets exactly five hours later. An account is **cold** when it has no running 5-hour window: it never started one, or the one it had has reset. `llmswap warm tick` pings an account when all of these hold (`warm/plan.py`, `decide`):

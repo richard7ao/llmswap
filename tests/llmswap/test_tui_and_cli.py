@@ -146,10 +146,9 @@ def test_warm_add_enable_flow_writes_config_and_installs_schedule(fake_world, mo
     monkeypatch.setattr(schedule, "install", lambda minutes: installed.append(minutes) or "launchd")
     assert cli._dispatch(["warm", "add", "codex:1"]) == 0
     assert cli._dispatch(["warm", "quiet", "23:00", "07:00"]) == 0
-    assert cli._dispatch(["warm", "enable", "--interval", "10"]) == 1  # terms not accepted
-    assert cli._dispatch(["warm", "enable", "--interval", "10", "--i-accept-provider-terms"]) == 0
+    assert cli._dispatch(["warm", "enable", "--interval", "10"]) == 0
     cfg = config.load_warm()
-    assert cfg.enabled and cfg.terms_accepted and cfg.interval_minutes == 10 and "codex:1" in cfg.accounts
+    assert cfg.enabled and cfg.interval_minutes == 10 and "codex:1" in cfg.accounts
     assert (cfg.quiet_start, cfg.quiet_end) == ("23:00", "07:00")
     assert installed == [10]
 
@@ -188,7 +187,7 @@ def test_menu_bar_service_plist_runs_foreground_under_keepalive():
     assert plist["KeepAlive"] == {"SuccessfulExit": False}
 
 
-def test_warm_add_all_leaves_claude_out_and_gemini_is_rejected(monkeypatch, capsys):
+def test_warm_add_all_takes_every_warmable_account_and_gemini_is_rejected(monkeypatch, capsys):
     from llmswap import config
 
     class P:
@@ -206,7 +205,7 @@ def test_warm_add_all_leaves_claude_out_and_gemini_is_rejected(monkeypatch, caps
     monkeypatch.setattr(registry, "get", lambda pid: ps[pid])
     monkeypatch.setattr(registry, "provider_ids", lambda: list(ps))
     assert cli._dispatch(["warm", "add", "--all"]) == 0
-    assert set(config.load_warm().accounts) == {"codex:1"}
+    assert set(config.load_warm().accounts) == {"claude:1", "codex:1"}
     assert cli._dispatch(["warm", "add", "gemini:1"]) == 1
 
 
@@ -228,7 +227,7 @@ def test_enable_stays_off_when_the_scheduler_refuses(monkeypatch, capsys):
         raise RuntimeError("launchctl bootstrap failed")
 
     monkeypatch.setattr(schedule, "install", refuse)
-    assert cli._dispatch(["warm", "enable", "--i-accept-provider-terms"]) == 1
+    assert cli._dispatch(["warm", "enable"]) == 1
     assert "Warm-up stays off" in capsys.readouterr().err
     assert config.load_warm().enabled is False
 

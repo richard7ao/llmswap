@@ -86,14 +86,7 @@ llmswap warm enable                   # installs the schedule
 llmswap warm status                   # what is due and when
 ```
 
-It is **opt-in and off by default**, and `llmswap warm enable` makes you confirm you have read the terms below before it installs anything. `enable` installs a job in your platform's own scheduler (launchd on macOS, a systemd user timer or cron on Linux, Task Scheduler on Windows) that runs `llmswap warm tick` every five minutes. Most ticks do nothing: a tick pings an account only when its 5-hour window is cold, it is outside quiet hours, and it has not just been pinged. A failing account is retried with growing delay. `llmswap warm disable` removes the job. Details: [docs/warm-up.md](https://github.com/richard7ao/llmswap/blob/main/docs/warm-up.md).
-
-**Read your provider's terms first.** Warm-up sends real requests with your own logins through the official CLIs, on a schedule, unattended, and spends a little of your quota.
-
-- Anthropic's [Consumer Terms](https://www.anthropic.com/legal/consumer-terms) say you may not, "except when you are accessing our Services via an Anthropic API Key or where we otherwise explicitly permit it, … access the Services through automated or non-human means, whether through a bot, script, or otherwise." A scheduled `claude -p` on a Pro or Max login can fall under that. Team and Enterprise accounts are on different terms, and Anthropic may permit it explicitly; checking is your job. For that reason `warm add --all` skips Claude accounts: each one must be named.
-- OpenAI's [Terms of Use](https://openai.com/policies/terms-of-use/) bar "automatically or programmatically extracting data or Output" and making your account available to anyone else.
-
-Use only accounts you own. Turning warm-up on is your decision and your risk. The same goes for `llmswap auto` and `llmswap run`: they use your own logins, and you are responsible for how your plan's terms treat them.
+It is **opt-in and off by default**, and it uses your own accounts. `enable` installs a job in your platform's own scheduler (launchd on macOS, a systemd user timer or cron on Linux, Task Scheduler on Windows) that runs `llmswap warm tick` every five minutes. Most ticks do nothing: a tick pings an account only when its 5-hour window is cold, it is outside quiet hours, and it has not just been pinged. A failing account is retried with growing delay. `llmswap warm disable` removes the job. Details: [docs/warm-up.md](https://github.com/richard7ao/llmswap/blob/main/docs/warm-up.md).
 
 ## Menu bar (macOS)
 
